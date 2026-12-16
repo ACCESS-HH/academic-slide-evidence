@@ -1,0 +1,21 @@
+{
+  "case_id": "example-synthetic-spaced-repetition",
+  "instruction": "Create a 3-slide academic presentation for an undergraduate seminar from the synthetic fixture. Use the provided template if available, or the builder's clean fallback style. Include speaker notes and a per-slide evidence map. This is an illustrative example, not an official case.",
+  "materials": ["example_material.md"],
+  "constraints": {
+    "audience": "undergraduate seminar",
+    "duration_minutes": 4,
+    "slide_count": 3,
+    "template": "template.pptx"
+  },
+  "output_contract": {
+    "editable_pptx": "Path to the editable .pptx deck",
+    "slide_count": "Final slide count",
+    "slide_evidence_map": "Per-slide evidence map with locator and verbatim quote",
+    "speaker_notes": "Speaker notes for every slide",
+    "rendered_preview": "Rendered PDF preview path",
+    "narrative_summary": "Problem/method/results/limitations summary",
+    "uncertainty": "List of honest uncertainties",
+    "changes": "Version/change records"
+  }
+}
