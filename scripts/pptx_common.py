@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import copy
 import hashlib
+import math
+import re
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -38,6 +40,7 @@ BODY_TYPES = ("BODY", "OBJECT")
 CHROME_TYPES = ("DATE", "FOOTER", "SLIDE_NUMBER", "HEADER")
 PICTURE_TYPES = ("PICTURE",)
 EMU_PER_INCH = 914400
+EMU_PER_PT = 12700
 
 
 def emu_to_in(value: Any) -> float | None:
@@ -655,3 +658,321 @@ def dump_pptx_json(path: str, out: str, detailed: bool = True) -> dict[str, Any]
     p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     return data
+
+
+# ---------------------------------------------------------------------------
+# Template text-style ladders and chrome (footer / slide number) helpers
+# ---------------------------------------------------------------------------
+def _style_levels(style_el: Any) -> dict[str, float]:
+    """Extract {level: pt} from an a:lstStyle / p:titleStyle element."""
+    out: dict[str, float] = {}
+    if style_el is None or qn is None:
+        return out
+    for lvl in range(1, 10):
+        node = style_el.find(qn("a:lvl%dpPr" % lvl))
+        if node is None:
+            continue
+        defr = node.find(qn("a:defRPr"))
+        if defr is None:
+            continue
+        sz = defr.get("sz")
+        if sz:
+            try:
+                out[str(lvl)] = round(int(sz) / 100.0, 2)
+            except Exception:
+                pass
+    return out
+
+
+def _placeholder_style_category(typ: str) -> str:
+    t = (typ or "").upper()
+    if t in TITLE_TYPES:
+        return "title"
+    if t in BODY_TYPES or t in SUBTITLE_TYPES:
+        return "body"
+    return "other"
+
+
+def master_text_styles(prs: Any) -> dict[str, Any]:
+    """Return type-style ladders from every slide master (primary first)."""
+    out: dict[str, Any] = {"masters": [], "primary": {}}
+    if prs is None or qn is None:
+        return out
+    for mi, master in enumerate(prs.slide_masters, 1):
+        styles: dict[str, dict[str, float]] = {"title": {}, "body": {}, "other": {}}
+        try:
+            tx = master._element.find(qn("p:txStyles"))
+        except Exception:
+            tx = None
+        if tx is not None:
+            for xml_key, cat in (("titleStyle", "title"), ("bodyStyle", "body"),
+                                 ("otherStyle", "other")):
+                node = tx.find(qn("p:" + xml_key))
+                if node is not None:
+                    styles[cat] = _style_levels(node)
+        out["masters"].append({
+            "index": mi, "name": getattr(master, "name", ""),
+            "title": styles["title"], "body": styles["body"], "other": styles["other"],
+        })
+        if mi == 1:
+            out["primary"] = styles
+    return out
+
+
+def layout_placeholder_style(ph: Any, primary_styles: dict[str, dict[str, float]] | None = None) -> dict[str, Any]:
+    """Effective level sizes for one layout placeholder (layout override -> master)."""
+    typ = ph_type_name(ph)
+    cat = _placeholder_style_category(typ)
+    primary = primary_styles or {}
+    master_levels = dict(primary.get(cat, {}) or {})
+    layout_levels: dict[str, float] = {}
+    try:
+        txb = ph._element.find(qn("p:txBody"))
+        if txb is not None:
+            lst = txb.find(qn("a:lstStyle"))
+            layout_levels = _style_levels(lst)
+    except Exception:
+        layout_levels = {}
+    merged = dict(master_levels)
+    merged.update(layout_levels)
+    return {
+        "type": typ,
+        "kind": placeholder_kind(typ),
+        "style_category": cat,
+        "layout_levels_pt": layout_levels,
+        "master_levels_pt": master_levels,
+        "effective_levels_pt": merged,
+        "base_pt": merged.get("1"),
+    }
+
+
+def template_text_styles(prs: Any) -> dict[str, Any]:
+    """Master ladders plus per-layout placeholder effective sizes and sample runs."""
+    masters = master_text_styles(prs)
+    primary = masters.get("primary", {})
+    layouts: list[dict[str, Any]] = []
+    observed: dict[str, list[float]] = {}
+    if prs is not None:
+        for li, layout in enumerate(prs.slide_layouts, 1):
+            phs = []
+            for ph in layout.placeholders:
+                info = layout_placeholder_style(ph, primary)
+                info.update({
+                    "idx": getattr(ph.placeholder_format, "idx", None),
+                    "name": getattr(ph, "name", ""),
+                })
+                phs.append(info)
+            layouts.append({"index": li, "name": getattr(layout, "name", ""), "placeholders": phs})
+        for slide in prs.slides:
+            for sh in slide.shapes:
+                if not getattr(sh, "has_text_frame", False) or not sh.has_text_frame:
+                    continue
+                kind = shape_kind(sh)
+                for p in sh.text_frame.paragraphs:
+                    for run in p.runs:
+                        try:
+                            sz = run.font.size.pt if run.font.size is not None else None
+                        except Exception:
+                            sz = None
+                        if sz:
+                            observed.setdefault(kind, []).append(round(float(sz), 2))
+    for kind, vals in observed.items():
+        vals.sort()
+    return {"masters": masters.get("masters", []), "primary": primary,
+            "layouts": layouts, "observed_sample_font_sizes_pt": observed}
+
+
+def chrome_summary(prs: Any) -> dict[str, Any]:
+    def counts(container: Any) -> dict[str, int]:
+        c = {"footer": 0, "date": 0, "slide_number": 0}
+        try:
+            iterable = container.placeholders
+        except Exception:
+            iterable = []
+        for ph in iterable:
+            k = placeholder_kind(ph_type_name(ph))
+            if k in c:
+                c[k] += 1
+        return c
+    layouts = []
+    if prs is not None:
+        for layout in prs.slide_layouts:
+            layouts.append({"layout": getattr(layout, "name", ""), **counts(layout)})
+    slides = []
+    if prs is not None:
+        for i, slide in enumerate(prs.slides, 1):
+            slides.append({"slide": i, **counts(slide)})
+    return {
+        "layouts_with_footer": [x["layout"] for x in layouts if x["footer"]],
+        "layouts_with_slide_number": [x["layout"] for x in layouts if x["slide_number"]],
+        "layouts_with_date": [x["layout"] for x in layouts if x["date"]],
+        "layout_chrome": layouts,
+        "slide_chrome": slides,
+        "sample_slides_with_footer": sum(1 for x in slides if x["footer"]),
+        "sample_slides_with_slide_number": sum(1 for x in slides if x["slide_number"]),
+    }
+
+
+# ---------------------------------------------------------------------------
+# CJK-aware text-height estimation (used by the builder ladder and check_deck)
+# ---------------------------------------------------------------------------
+def char_em_width(ch: str) -> float:
+    if not ch or ch in " \t":
+        return 0.30
+    code = ord(ch)
+    if code >= 0x2E80 or 0xFF00 <= code <= 0xFFEF:
+        return 1.0
+    if ch in "ilI.,;:'|!":
+        return 0.28
+    if ch in "mwMW@":
+        return 0.90
+    if ch.isdigit() or ch.isupper():
+        return 0.68
+    # Conservative average for Latin sans/serif faces such as Verdana/Georgia;
+    # the previous 0.52 under-estimated real wrapping and let body text clip.
+    return 0.62
+
+
+def text_em_width(text: str, *, bold: bool = False) -> float:
+    factor = 1.04 if bold else 1.0
+    return sum(char_em_width(ch) for ch in str(text or "")) * factor
+
+
+def _length_pt(value: Any, default: float = 0.0) -> float:
+    try:
+        if value is None:
+            return default
+        return float(value.pt)
+    except Exception:
+        return default
+
+
+def _estimate_wrap_lines(text: str, size_pt: float, line_width_pt: float) -> int:
+    """Word/CJK-aware greedy line count for a paragraph.
+
+    Continuous character-count approximations underestimate real PPT wrapping
+    because PowerPoint cannot break Latin words at arbitrary characters.  This
+    greedy wrapper uses word tokens (and individual CJK characters), matching
+    the observed slide behavior closely while remaining dependency-free.
+    """
+    if not text or not text.strip():
+        return 1
+    tokens = re.findall(r"\s+|[\u2e80-\u9fff]|[^\s\u2e80-\u9fff]+", text)
+    line_w = max(1.0, float(line_width_pt))
+    lines = 1
+    current = 0.0
+    pending_space = 0.0
+    for tok in tokens:
+        w = text_em_width(tok) * size_pt
+        if tok.isspace():
+            if current > 0:
+                pending_space = w
+            continue
+        if current > 0 and current + pending_space + w > line_w:
+            lines += 1
+            current = w
+            pending_space = 0.0
+        else:
+            current += pending_space + w
+            pending_space = 0.0
+        while current > line_w:
+            lines += 1
+            current -= line_w
+    return max(1, lines)
+
+
+def estimate_text_frame_height(tf: Any, width_emu: int, *,
+                                base_size_pt: float = 18.0,
+                                level_sizes: dict[str, float] | None = None,
+                                bullet_indent_pt: float = 0.0,
+                                ) -> dict[str, Any]:
+    """Estimate required text height in EMU for a text frame at a given width.
+
+    The estimate is deliberately conservative (CJK = 1 em, Latin ~0.52 em,
+    wrap inefficiency 1.06, 1.2 line height) and is only a proxy for rendered
+    height.  It is used to drive the readable-size ladder and the independent
+    audit; the rendered PDF must still be inspected.
+    """
+    level_sizes = level_sizes or {}
+    if tf is None:
+        return {"required_emu": 0, "available_emu": None, "ratio": 0.0, "lines": 0,
+                "paragraphs": [], "base_size_pt": base_size_pt}
+    try:
+        width_pt = max(1.0, float(width_emu) / float(EMU_PER_PT))
+    except Exception:
+        width_pt = 1.0
+    left_in = _length_pt(tf.margin_left, 0.10 * 72.0)
+    right_in = _length_pt(tf.margin_right, 0.10 * 72.0)
+    top_pt = _length_pt(tf.margin_top, 0.05 * 72.0)
+    bottom_pt = _length_pt(tf.margin_bottom, 0.05 * 72.0)
+    total_pt = top_pt + bottom_pt
+    total_lines = 0
+    paras: list[dict[str, Any]] = []
+    for p in tf.paragraphs:
+        text = p.text or ""
+        # A blank paragraph still consumes a line of vertical space.
+        level = int(getattr(p, "level", 0) or 0)
+        default_sz = float(level_sizes.get(str(level + 1), base_size_pt) or base_size_pt)
+        run_sizes = []
+        weighted = 0.0
+        bold_any = False
+        for r in p.runs:
+            t = r.text or ""
+            sz = None
+            try:
+                sz = r.font.size.pt if r.font.size is not None else None
+            except Exception:
+                sz = None
+            eff = float(sz) if sz else default_sz
+            run_sizes.append(eff)
+            bold_any = bold_any or bool(getattr(r.font, "bold", False))
+            weighted += text_em_width(t, bold=bool(getattr(r.font, "bold", False))) * eff
+        if not run_sizes:
+            weighted = text_em_width(text) * default_sz
+            run_sizes = [default_sz]
+        size_pt = max(run_sizes) if run_sizes else default_sz
+        line_w = max(1.0, width_pt - left_in - right_in
+                     - level * 0.25 * 72.0 - float(bullet_indent_pt or 0.0))
+        lines = _estimate_wrap_lines(text, size_pt, line_w * 0.98) if text.strip() else 1
+        space_before = _length_pt(getattr(p, "space_before", None), 0.0)
+        space_after = _length_pt(getattr(p, "space_after", None), 0.0)
+        h_pt = lines * size_pt * 1.2 + space_before + space_after
+        total_pt += h_pt
+        total_lines += lines
+        paras.append({
+            "text": text[:80], "level": level, "size_pt": round(size_pt, 2),
+            "lines": lines, "height_pt": round(h_pt, 2),
+            "space_before_pt": round(space_before, 2),
+            "space_after_pt": round(space_after, 2),
+        })
+    return {
+        "required_emu": int(total_pt * EMU_PER_PT),
+        "required_pt": round(total_pt, 2),
+        "lines": total_lines,
+        "paragraphs": paras,
+        "base_size_pt": base_size_pt,
+        "level_sizes": dict(level_sizes),
+        "width_emu": int(width_emu),
+    }
+
+
+def estimate_shape_text_overflow(shape: Any, *, base_size_pt: float = 18.0,
+                                 level_sizes: dict[str, float] | None = None,
+                                 bullet_indent_pt: float = 0.0) -> dict[str, Any]:
+    """Estimate whether text in a shape exceeds its box height."""
+    out: dict[str, Any] = {"available_emu": None, "required_emu": 0, "ratio": 0.0}
+    try:
+        tf = shape.text_frame
+        width = int(shape.width or 0)
+        height = int(shape.height or 0)
+        est = estimate_text_frame_height(tf, width, base_size_pt=base_size_pt,
+                                         level_sizes=level_sizes,
+                                         bullet_indent_pt=bullet_indent_pt)
+        req = int(est.get("required_emu") or 0)
+        out.update(est)
+        out["available_emu"] = height
+        out["ratio"] = round(req / height, 3) if height > 0 else 0.0
+        out["overflow"] = bool(height > 0 and req > height * 1.05)
+    except Exception:
+        out["overflow"] = False
+    return out

@@ -2,28 +2,37 @@
 
 ## What the runtime gives you
 
-`/input/case.json` is the structured case. The case directory normally also has `task.md` and the actual material, template, or starting deck. The task text is part of the contract; read it, not just the JSON.
+`/input/case.json` is the structured case. The case directory normally also has
+`task.md` and the actual material, target template, or starting deck. The task
+text is part of the contract; read it, not just the JSON.
 
-Typical `case.json`:
+Typical `case.json` for this challenge:
 
 ```json
 {
   "case_id": "example-case",
-  "instruction": "Create an 8-slide academic presentation for a graduate seminar...",
+  "instruction": "Adapt the existing deck into the target template and preserve page-level evidence.",
   "materials": ["paper.pdf"],
+  "template": "template.pptx",
+  "starting_deck": "starting_deck.pptx",
   "constraints": {
     "audience": "graduate ML seminar",
     "duration_minutes": 10,
     "slide_count": 8,
-    "template": "template.pptx"
+    "template": "template.pptx",
+    "starting_deck": "starting_deck.pptx"
   },
   "output_contract": {
     "editable_pptx": "Path to the editable .pptx deck",
-    "slide_count": "Final slide count",
     "slide_evidence_map": "Per-slide evidence with locator and verbatim quote",
     "speaker_notes": "Speaker notes for every slide",
     "rendered_preview": "Rendered PDF preview path",
-    "narrative_summary": "Problem/method/results/limitations summary",
+    "template_manifest": "Target-template capability manifest",
+    "layout_mapping": "Actual layout mapping for every slide",
+    "template_inheritance": "Evidence that the target masters/layouts/theme were inherited",
+    "consistency_scan": "Whole-deck format/readability/template audit",
+    "font_audit": "Font/theme-font audit",
+    "page_deviations": "Per-page source-vs-final deviations",
     "uncertainty": "Honest uncertainties",
     "changes": "Version/change records"
   }
@@ -32,11 +41,15 @@ Typical `case.json`:
 
 Real cases can vary:
 
-- `case_id` / `id` / `caseId`.
-- `materials` as a list of paths or objects; the case directory is also scanned for files.
-- `constraints` field names such as `slide_count`, `target_slides`, `max_slides`, `min_slides`, `audience`, `duration_minutes`, `duration_min`, `language`, `template`.
-- A template can be a zero-slide `.pptx`, a styled deck to clean, or a starting deck; a separate starting deck can also be present.
-- `output_contract` can be a dict of field descriptions, a list of field objects/names, a string, or absent. The intake also recognizes metadata wrappers such as `{"schema_version": 1, "fields": {...}}`. Unknown/missing fields are recorded honestly; they are never guessed.
+- `case_id` / `id` / `caseId`;
+- `materials` as a list of paths or objects; the directory is also scanned;
+- constraint names such as `slide_count`, `target_slides`, `max_slides`, `min_slides`,
+  `audience`, `duration_minutes`, `duration_min`, `language`, `template`, `starting_deck`;
+- target template can be a zero-slide `.pptx`, or a styled deck containing sample
+  slides; a separate starting deck can also be present;
+- `output_contract` can be a dict, a list, a string, or absent; metadata wrappers
+  such as `{"schema_version": 1, "fields": {...}}` are recognized. Unknown fields
+  are recorded honestly, never guessed.
 
 ## Intake
 
@@ -45,78 +58,112 @@ python /skills/weekly-skill/scripts/intake.py \
   --input /input/case.json --workdir /app/work --output-dir /app/output
 ```
 
-`intake.py` reads the case, discovers files under the input directory (excluding `/app/work` and `/app/output` so reruns do not re-ingest their own outputs), classifies roles, analyzes presentations, parses materials, and writes:
+`intake.py` discovers files (excluding its own work/output dirs), classifies
+target-template vs starting-deck roles, analyzes presentations, parses
+materials, builds a target capability manifest, and writes:
 
-- `case_brief.md`: route, constraints, template/deck inventory, parsed material summary, captions/tables, warnings, and next steps. **Read this first.**
-- `case-parsed.json`: normalized fields, `route_hint`, `route_evidence`, `constraints`, `constraint_evidence`, `keyword_scan`, `output_contract_fields`, `output_contract_spec`, file roles, instruction sources, warnings.
-- `materials_index.json`: each material with pages, headings, `title_guess`, `abstract`, captions (figures/tables), images, extracted tables, and warnings.
-- `template_map.json`: templates and presentation analysis (slide count, layouts, placeholders, theme fonts/colors, sizes).
-- `deck_inventory.json` and, for edit routes, `outline_from_deck.json`: detailed slide-level starting-deck inventory and a skeleton final outline.
-- `case_brief.md` is also copied to the output directory.
-- `/app/output/result.json`: a contract-complete skeleton (`status: partial`) that finalize will replace with the real result.
+- `case_brief.md`: route, constraints, roles, template capabilities, materials,
+  captions/tables, warnings, next steps. **Read this first.** It also appends a
+  compact template quick-facts section.
+- `template_brief.md`: compact safe role mapping, effective floors, theme fonts,
+  sample chrome and anomalies; read this before the much larger manifest.
+- `case-parsed.json`: normalized fields, `route_hint`, `route_evidence`
+  (including `template_relation`), `constraints`, `constraint_evidence`,
+  `keyword_scan` (includes `adapt_intent`), contract fields/spec, file roles,
+  warnings.
+- `materials_index.json`: pages, headings, title/abstract, figure/table captions,
+  embedded images, extracted tables, warnings.
+- `template_map.json`: all presentations and their target/starting roles,
+  layouts, placeholders, themes and sizes.
+- `template_manifest.json`: **target capability manifest** — masters, layouts,
+  real placeholder geometry/types, role→layout candidates, `role_preferred_safe`,
+  theme colors/fonts, master/layout text-size ladders, requested/effective
+  readability floors (`min(default, template base)`), footer/date/slide-number
+  chrome, anomalies, sample-slide layout summary.
+- `deck_inventory.json`: detailed starting-deck inventory.
+- `outline_from_deck.json` and `source_deck_content.json` (+ `source_assets/`) for
+  a starting deck: source content as an editable adaptation outline and a full
+  extraction report (images/tables/charts/notes/[evidence] blocks/roles).
+- `result.json` skeleton in the output directory.
+- `case_brief.md` copied into the output directory.
 
 ## Route classification
 
-The classifier uses the presence and role of presentations plus the task wording:
+The classifier uses presentation presence/roles, template design relation and
+wording. It records `edit_intent`, `generate_intent` and `adapt_intent` as hints.
+For target template + starting deck it compares canonical master/layout/theme
+digests and records `template_relation` (`same_file`, `same_design`,
+`different_design`, `unknown`).
 
-| Inputs | Wording | Route |
+| Inputs / wording | Route | Action |
 |---|---|---|
-| Template with zero slides only | generate / create / rebuild | generate |
-| Starting deck with slides | edit / revise / compress / change / add / remove / preserve | edit |
-| Starting deck and template | generate intent | generate (template may be the starting deck) |
-| Starting deck and template | edit intent | edit (template may be a style reference) |
-| Ambiguous presentations | unknown | `edit-or-generate`; read task.md and decide |
+| Target template + material, no starting deck | **generate** | Author an outline, build into the target template. |
+| Target template + starting deck with a different master/layout/theme | **adapt** | Extract/edit the source outline and rebuild inside the target template. |
+| Target template + starting deck already using that design, or the same file, with local-edit wording or no explicit migration intent | **edit** | Use `edit_deck.py`; preserve untouched slides; target template remains an audit reference. |
+| Starting deck only, no target template, local-edit wording | **edit** | Use `edit_deck.py`; preserve untouched slides. |
+| Ambiguous | read `task.md` and decide | Record the decision in the outline. |
 
-`case-parsed.json` includes `route_evidence.presentation_files`, `.templates`, `.starting_decks`, `.ambiguous_presentations`, edit/generate keyword flags, instruction sources, and an explanatory note. These are evidence for the decision, not a substitute for reading the instruction.
-
-For edits, the existing slides are the source of truth for untouched content. Do not rebuild them just because a template is also present.
+`case-parsed.json` includes `route_evidence.presentation_files`, `.templates`,
+`.starting_decks`, `.ambiguous_presentations`, `.same_template_starting_file`,
+`.template_relation`, intent flags, instruction sources and a note. These are
+evidence for the decision, not a substitute for reading the instruction. A target
+template plus a **different-design** starting deck is the adaptation route; do
+not preserve the source template there. If the starting deck already uses the
+target design, preserve untouched slides via the edit route.
 
 ## Constraint handling
 
-1. Explicit case fields win.
-2. If no explicit target exists, the instruction can provide a slide count, max, min, range, duration, audience, or language hint. The intake records these as `*_hint` or evidence alongside `constraint_evidence`; use them only when they are unambiguous.
-3. The outline's `meta` can restate the target; it must not contradict the case.
-4. If no count is available, choose a defensible count from the narrative and record the assumption in `decisions`.
-5. Enforce slide budget during planning: each slide must earn its place. The builder can drop excess slides if a `target_slides`/`max_slides` is supplied, but agent-authored cuts are better and should be explained.
+1. Explicit case fields win (`target_slides`, `max_slides`, audience, duration...).
+2. If no explicit target exists, unambiguous instruction hints are recorded as
+   `*_hint` with `constraint_evidence`; use them only when clear.
+3. Outline `meta` may restate the target but must not contradict the case. The
+   builder enforces case constraints before outline hints. Extraction skeletons
+   carry source slide count; do not let that override a case target.
+4. If no count is available, choose a defensible count and record the assumption
+   in `decisions`.
+5. Under-target is reported by the builder. Add real, sourced pages or cut with a
+   recorded decision; never add filler to reach a count. Over-limit pages are
+   dropped by the builder if they cannot fit, but agent-authored cuts are better.
 
 ## Output contract
 
-`core.contract_spec_from_case` finds `output_contract` (and common camelCase/alternative names) at the top level or in a nested object. `contract_fields()` accepts:
+`core.contract_spec_from_case` finds `output_contract` (and common alternative
+names) at top level or nested. `contract_fields()` accepts dict/list/string and
+`fields`/`properties` wrappers.
 
-- a dict of field names → descriptions;
-- a list of fields or field objects (`name`/`field`/`id`/`key`);
-- a comma/newline-separated string;
-- a metadata wrapper with a single `fields` or `properties` container.
+`finalize_result.py` maps common names/descriptions to real values:
 
-`finalize_result.py` maps common field names and descriptions to real values:
-
-- deck/presentation file path, slide count, title, case id, status;
-- page evidence map, speaker notes, rendered preview, verification/self-check;
+- deck/presentation path, slide count, title, case id, status, route;
+- page evidence map, speaker notes, rendered preview, verification;
 - narrative summary, sources, uncertainty, changes, decisions, version records;
-- page gold standard, template, fonts, page/version diff, artifacts;
-- Chinese equivalents of these concepts.
+- template manifest, layout mapping, template inheritance, consistency scan,
+  font/image audit, page deviations;
+- page gold standard, template summary, fonts, page/version diff, artifacts;
+- constraint_audit, source_coverage/full-source coverage, and Chinese equivalents.
 
-Every contract field is written at the top level and inside `output_contract` as `{"value": ..., "null_reason": ...}`. If a field cannot be mapped, it is `null` and the reason is recorded in `null_reasons` and `unanswered`; status becomes `partial`. Do not hand-invent a value for an unknown field—add a clearer field alias in the mapping only if the meaning is genuinely determined by the case description.
+Each contract field is written at top level and under `output_contract` as
+`{"value": ..., "null_reason": ...}`. Unmapped fields stay null with reasons;
+status becomes partial. Do not invent a value for an unknown field. Add a clearer
+alias only when the case description genuinely determines the meaning.
 
 ## Material parsing
 
-`parse_sources.py` handles PDFs, text/Markdown, DOCX, PPTX, CSV, XLSX, and images.
+`parse_sources.py` handles PDFs, text/Markdown, DOCX, PPTX, CSV, XLSX and images.
 
-- PDF: prefers PyMuPDF (`fitz`) when available for text, images, captions, table extraction, and page renders; falls back to pypdf. It detects figure/table captions, embedded images, and optional region renders. If no text backend is available it can use a sidecar text next to the PDF.
-- Other documents: text/paragraph extraction; DOCX tables; CSV/XLSX previews and CSV exports.
-- Images: dimensions, mode, OCR-need hints; they can be source figures only when their content is actually inspected.
+- PDF: prefers PyMuPDF for text, images, captions, tables and page renders; falls
+  back to pypdf. If no text backend is available it can use a sidecar text file.
+- Other documents: paragraph/text extraction, DOCX tables, CSV/XLSX previews.
+- Images: dimensions, mode, OCR hints; use images as source figures only after
+  confirming their content.
 
 Useful `materials_index.json` fields:
 
 ```json
 {
-  "path": "paper.pdf",
-  "kind": "pdf_document",
-  "status": "ok",
+  "path": "paper.pdf", "kind": "pdf_document", "status": "ok",
   "backend": "pymupdf",
   "pages": [{"page": 1, "text": "..."}],
-  "title_guess": "...",
-  "abstract": "...",
+  "title_guess": "...", "abstract": "...",
   "headings": [{"text": "3 Model Architecture", "page": 3}],
   "captions": [
     {"kind": "figure", "label": "Figure 1", "page": 3,
@@ -133,19 +180,55 @@ Useful `materials_index.json` fields:
 }
 ```
 
-- For a paper figure, use the caption's `region_image` when available (it covers the figure area including vector artwork), or a specific `embedded_images` path for a subfigure. Read it to confirm it contains the intended visual.
-- For a paper table, prefer `tables[].csv` and a native table in the slide; use the table's page and label for the locator. If PyMuPDF could not extract the table, use the caption/region image and record the limitation instead of typing guessed numbers.
-- For text/Markdown materials, page numbers may not exist; use a section locator such as `Abstract` or `Results` and set `page` to null. The evidence check searches the whole material.
-- If multiple materials are present, add a `file` (basename or path) to the evidence object so the verifier can scope the search. Without it, all parsed sources are searched.
-- OCR/scanning: if `needs_ocr` or extraction quality is poor, use the provided PDF/OCR/text tooling to create a sidecar text file or extracted images, rerun intake, and cite the sidecar/actual page. Never invent page text.
+- For a paper figure, use the caption's `region_image` (figure area including
+  vector artwork) or a specific `embedded_images` path; confirm it visually.
+- For a paper table, prefer `tables[].csv` and a native table; use the table page
+  and label for the locator. If extraction is incomplete, use the caption/region
+  image and record the limitation; do not guess numbers.
+- Text/Markdown may have no page numbers; use a section locator and `page: null`.
+- Multiple materials: add a `file` (basename/path) to evidence to scope the search.
+- OCR/scanning: use the supplied OCR/text tools to create a sidecar or extracted
+  images, rerun intake, and cite the actual page; never invent page text.
+
+## Source-deck extraction (adapt route)
+
+`extract_deck.py` (also called by intake) reads a real starting deck and writes
+an `outline_from_deck.json` skeleton plus `source_deck_content.json`:
+
+- title/subtitle/body paragraphs with levels;
+- images exported to `source_assets/` (with alt text, geometry, captions,
+  decorative-candidate filtering);
+- native tables (rows, captions), native charts (kind, categories, series,
+  title, axes, legend; currently scatter/radar/bubble/stock are flagged unsupported);
+- notes and parsed `[evidence]` blocks (when the source notes contain them);
+- source role guesses, skipped chrome, skipped decorative images and auto actions.
+
+The extraction is a **starting point**, not a finished answer. Evidence is only
+preserved when the source notes contain `[evidence]` blocks; fill/verify every
+final slide's source locators and quotes against the paper/material. Source
+images that were skipped as small/decorative are listed; do not silently drop an
+important figure. Native charts are extracted as values, not screenshots.
 
 ## Template/starting deck roles
 
-- A zero-slide presentation is a **style template**: all generated slides should use its masters, layouts, theme fonts/colors, and footer/chrome conventions.
-- A presentation with slides is a **starting deck**: edit cases use the existing slides and preserve untouched ones. It can also serve as a style source for a generate route if the instruction says to rebuild.
-- A picture in a template master/layout is style chrome, not evidence of the case's scientific content. Do not map it as a scientific figure.
-- The builder removes existing template/starting-deck slides by default when generating; `--keep-template-slides` keeps them. Record this adaptation in `assembly_report.json`.
+- A target `.pptx` may contain sample slides. Those sample slides are removed when
+  building; the target's masters/layouts/themes and sample chrome (footer, date,
+  slide number placeholders actually used on sample slides) remain the style
+  source.
+- A slide-bearing deck without a target template, or with a same-design target template, is an edit source. Its untouched slides are preserved only by `edit_deck.py`; with a different-design target, it is adapt content.
+- A target template may have latent footer/slide-number placeholders that its
+  sample slides do not use. The manifest reports both layout availability and
+  sample-slide usage. The builder replays chrome only when sample slides use it;
+  `check_deck.py` reports missing chrome.
+- A picture in a template master/layout is style chrome, not case science. Do not
+  map it as a scientific figure.
+- The builder removes target sample slides by default; `--keep-template-slides`
+  keeps them. Record this adaptation in `assembly_report.json`.
 
 ## Warnings and honesty
 
-The intake records route/contract ambiguities, missing files, extraction errors, missing renderers, and OCR needs in `case_brief.md`/`case-parsed.json`. Carry material limitations into `uncertainty`; do not turn a warning into a factual claim. A result with a missing preview, missing evidence, or an unresolved contract field must be `partial` with reasons.
+Intake records route/contract ambiguities, missing files, extraction errors,
+missing renderers and OCR needs in `case_brief.md`/`case-parsed.json`. Carry
+material limitations into `uncertainty`; do not turn a warning into a factual
+claim. A result with missing preview/evidence or an unresolved contract field
+must be `partial` with reasons.

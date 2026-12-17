@@ -1,146 +1,199 @@
 # academic-slide-evidence
 
-A text-only **Agent Skill** that builds and edits evidence-traceable academic `.pptx` decks inside a supplied master/layout template. Written for the Agentic Science Playground task **「学术 PPT 生成与编辑」 / "Academic Presentation Generation and Editing" (challenge `ppt-6ad93034`, ARMI:2611.000074v3)**.
+**Evidence-traceable academic slide generation, target-template adaptation, native chart/table data binding, and surgical editing.**
 
-- Public repo: https://github.com/ACCESS-HH/academic-slide-evidence
-- Runtime entry point: `SKILL.md` (valid `name`/`description` frontmatter)
-- Evaluation install path assumed by the commands: `/skills/weekly-skill`
-- Inputs: `/input/case.json` + actual files; work under `/app/work`; results under `/app/output`
+- Challenge: Agentic Science Playground `ppt-6ad93034` — 学术 PPT 生成与编辑 (Academic Presentation Generation and Editing)
+- Skill entry: [`SKILL.md`](SKILL.md)
+- Public repository: https://github.com/ACCESS-HH/academic-slide-evidence
+- License: MIT
+- Version: **v2** (2026-12-17), optimized after the first scored submission. See [`CHANGELOG.md`](CHANGELOG.md).
 
-> This repository contains the skill and its **synthetic** examples only. It contains no official hidden-case material, prepared answers, credentials, or binary documents. Local validation artifacts mentioned below are generated at runtime and are not checked in.
+The skill turns real research material or an existing deck into an **editable** academic `.pptx` that follows the supplied master/layout template, keeps per-slide evidence and speaker notes, builds native tables and charts from real data, audits the rendered result, and returns a contract-complete `result.json`. It is designed for the three things academic presenters actually do repeatedly: **making a deck, migrating a deck to a target template, and making a local revision without breaking the rest.**
 
-## Why this skill
+---
 
-Turning a paper into a talk is mostly editorial work: deciding what earns a slide, what gets cut, which number or figure belongs on which page, and how to keep the talk inside a house template. General assistants often fail at the checkable parts:
+## v2 at a glance
 
-- overfull slides copied from the abstract or body;
-- numbers rounded or taken from memory;
-- captions/figure labels that do not match the source;
-- template fonts, colors, masters, or footers overwritten;
-- untouched slides damaged by a local edit;
-- fonts substituted, text overflowing, or images cropped after export;
-- no honest evidence map, no speaker notes, and no reproducible version/change record.
+The initial (v1) submission already had evidence maps, native tables, image contain, byte-preserving local edits and structured artifacts. v2 closes the gaps most relevant to this task and its rubric:
 
-`academic-slide-evidence` makes those parts deterministic and reviewable. The agent authors the scientific narrative and claims; the skill handles intake, template-aware assembly, surgical edits with byte-level preservation, evidence/number verification, render checks, and output-contract mirroring.
+| Gap in v1 | v2 improvement |
+|---|---|
+| No real target-template capability chain | `analyze_template.py` reads masters/layouts/placeholders/theme/type ladders/chrome/anomalies/safe roles; `template_manifest.json`, `layout_mapping.json`, and `check_deck.py` verify real inheritance including footer/date/slide-number sample chrome. |
+| No adapt route | `intake.py` detects target-template + starting-deck; `extract_deck.py` extracts source text, figures, tables, native chart data, notes and `[evidence]` blocks; `build_deck.py` rebuilds the content inside the target template. |
+| Native charts absent | Native column/bar/line/pie/doughnut/area charts from real categories/series; `add_slide` on the edit route now accepts charts too. |
+| Chart/table data only at placement level | `verify_deck.py` compares actual stored table rows and chart categories/series to the outline, includes chart values in numeric-support checks, and checks source provenance for each visual. Captions and `source_loc` are warned when missing/unrendered. |
+| Layout overflow / title/table/caption issues | Word/CJK-aware fit ladder with bullet indentation, template-aware effective floors, caption height estimation, minimum table column widths and dense-chart data-label suppression. |
+| Target+starting always treated as edit (or always adapt) | Route fidelity: master/layout/theme digest comparison distinguishes different-design adapt from same-design local edit; same file => edit. |
+| Structural weak spots in verification | Independent ticket/PDF audit now also checks table/chart data, captions, effective floors, wrapped PDF titles, talk-time estimate and source coverage; target-template preservation is checked for same-design local edits. |
+| Narrative/constraint/source coverage gaps | Derived narrative fallback, `constraint_audit` (audience/duration/talk-time estimate), `source_coverage`, and complete source/deck version records. |
 
-## Features
+The v2 engine was re-run on the same public paper/template/outline used in v1: the v1 final deck fails the new whole-deck audit with **4 `OVERFLOW_EST` errors + 6 `TITLE_TOO_LONG` warnings**; the v2 build is **0 errors / 0 warnings** with the same target template preserved. See [`VALIDATION.md`](VALIDATION.md).
 
-- **Two routes**
-  - *generate*: outline -> template-aware deck using real masters/layouts/placeholders, native tables, original figures, notes.
-  - *edit*: local operations against a starting deck; untouched slides, notes, masters, layouts, and themes are restored byte-for-byte from the source package.
-- **Evidence first**: every slide is mapped to a locator + page + verbatim quote. The verifier searches the actual parsed source and reports quote/page and numeric-token mismatches.
-- **Numbers checked**: visible numeric tokens are compared with cited evidence/pages and the source; unsupported tokens are flagged for correction.
-- **Template preservation**: uses the supplied master/layouts/theme; generation checks canonical preservation, edits prove raw preservation of untouched parts.
-- **Renderer safety**: avoids empty PICTURE-placeholder layouts because some office renderers draw “Double-click to add an Image” prompts on them.
-- **Real export check**: page count, titles present in the rendered PDF, font list, and optional PNGs. Never fabricates a PDF.
-- **Contract-complete result**: every original `output_contract` field is mirrored at top level and under `output_contract`, with explicit null reasons and an honest `complete`/`partial` status.
-- **Review artifacts**: `evidence_map.json`, `speaker_notes.md`, `page_gold_standard.json`, `page_diff.json`, `change_log.json`, `run.log`, versioned deck, verification and render reports.
-- **Recovery**: documented failure playbook for missing deps, scanned/flawed PDFs, missing figures, renderer gaps, edit-target misses, and contract gaps.
+---
 
-## Requirements
+## Use it
 
-Tested with Python 3.12.14 and:
+Runtime layout expected by Playground: input at `/input/case.json` + real materials, work directory `/app/work`, final artifacts `/app/output`, skill installed at `/skills/weekly-skill`. Substitute paths in another runtime.
 
-| Package | Tested | Notes |
-|---|---|---|
-| `python-pptx` | 1.0.2 | Required for editable deck assembly/editing. |
-| `lxml` | 6.1.3 | Required. |
-| `Pillow` | 12.3.0 | Required for image inspection. |
-| `pypdf` | 7.4.0 | PDF fallback backend. |
-| `PyMuPDF` | optional | Preferred PDF parser (text/captions/tables/page renders); the pypdf path is used when absent. |
-
-`requirements.txt` lists installable minimums. Runtime office conversion uses the platform's presentation/office tool (for example `office_convert`/`office_render`) or LibreOffice if installed.
-
-## Quick start
-
-The evaluation runtime installs the skill; commands use `/skills/weekly-skill`. The full minimal example, including a synthetic fixture and invocation, is in [`examples/README.md`](examples/README.md).
+### 1. Intake and route check
 
 ```bash
-# 1. Intake the case.
 python /skills/weekly-skill/scripts/intake.py \
   --input /input/case.json --workdir /app/work --output-dir /app/output
+```
 
-# 2A. Generation: author /app/work/outline.json, then:
+This writes:
+
+- `case_brief.md` and compact `template_brief.md` (safe role mapping, effective floors, theme fonts, sample chrome, anomalies)
+- `case-parsed.json`, `materials_index.json`, `template_map.json`, `template_manifest.json`
+- for a starting deck: `outline_from_deck.json`, `source_deck_content.json`, and extracted source assets
+- `result.json` skeleton and all per-slide/page data
+
+Read the actual `task.md` and `case_brief.md`; confirm the route (the intake hint is not a verdict):
+
+| Inputs | Route |
+|---|---|
+| target template + material, no starting deck | **generate** |
+| target template + starting deck with a different master/layout/theme | **adapt** (rebuild into target) |
+| target template + starting deck already using that design, or the same file, with local-edit wording (or no explicit migration intent) | **edit** (preserve untouched slides) |
+| starting deck only, local-edit/rewrite wording | **edit** |
+
+`case-parsed.json` records `route_evidence.template_relation` (`same_file`, `same_design`, `different_design`).
+
+### 2A. Generate
+
+Author `/app/work/outline.json` (schema in [`references/outline-schema.md`](references/outline-schema.md)), then:
+
+```bash
 python /skills/weekly-skill/scripts/build_deck.py \
-  --outline /app/work/outline.json --template "<template.pptx>" \
-  --out /app/output/deck.pptx --report /app/work/assembly_report.json --workdir /app/work
+  --outline /app/work/outline.json \
+  --template "<target template>" --out /app/output/deck.pptx \
+  --report /app/work/assembly_report.json --workdir /app/work \
+  --manifest /app/work/template_manifest.json
+```
 
-# 2B. Edit: author final_outline.json and ops.json, then:
+The builder removes target sample slides, uses real target layouts/placeholders, inherits master/theme, applies the fit ladder, places images with contain, builds native tables and charts, writes notes and captures/replays target sample chrome.
+
+### 2B. Adapt an existing deck to a different target template
+
+Read `outline_from_deck.json` + `source_deck_content.json`, edit the outline for final slide count/order/evidence/narrative, then run the same `build_deck.py --template <target>` command. Do not use `edit_deck.py` to preserve the source template when the target design differs.
+
+### 2C. Local edit (same-design target optional)
+
+```bash
+python /skills/weekly-skill/scripts/inspect_deck.py \
+  --deck "<starting deck>" --out /app/work/deck_inventory.json \
+  --brief /app/work/deck_brief.md --outline /app/work/final_outline.json \
+  --workdir /app/work
+
 python /skills/weekly-skill/scripts/edit_deck.py \
-  --deck "<starting.pptx>" --ops /app/work/ops.json \
-  --out /app/output/deck.pptx --report /app/work/edit_report.json --workdir /app/work
+  --deck "<starting deck>" --ops /app/work/ops.json \
+  --out /app/output/deck.pptx --report /app/work/edit_report.json \
+  --workdir /app/work
+```
 
-# 3. Render with the runtime office tool, copy the PDF to /app/output/render/deck.pdf, then:
+Ops cover rewrite/compression/expansion (`replace_text`, `set_title`, `append_bullets`), notes, find/replace, slide add/delete/move/duplicate, images, tables, and (in `add_slide`) native charts. Untouched slides, masters, layouts, themes and notes are restored byte-for-byte from the source package. `finalize_result.py` writes source-vs-final page diffs, version records and the edit preservation audit.
+
+### 3. Render, audit and finalize
+
+Render with the runtime's office tool (for example `office_convert`) to `/app/output/deck.pdf`, register it, then finalize:
+
+```bash
 python /skills/weekly-skill/scripts/render_preview.py \
-  --pptx /app/output/deck.pptx --pdf /app/output/render/deck.pdf --outdir /app/output/render
+  --pptx /app/output/deck.pptx --pdf /app/output/deck.pdf \
+  --outdir /app/output/render
 
-# 4. Verify (generation uses built_outline.json; edit uses final_outline.json).
-python /skills/weekly-skill/scripts/verify_deck.py \
-  --deck /app/output/deck.pptx --outline /app/work/built_outline.json \
-  --workdir /app/work --out /app/output/verification.json \
-  --render-report /app/output/render/render-report.json
-
-# 5. Finalize and check the contract.
 python /skills/weekly-skill/scripts/finalize_result.py \
   --case /input/case.json --deck /app/output/deck.pptx \
-  --outline /app/work/built_outline.json --workdir /app/work --output-dir /app/output
+  --outline /app/work/built_outline.json \
+  --workdir /app/work --output-dir /app/output \
+  --render-pdf /app/output/deck.pdf
+
 python /skills/weekly-skill/scripts/check_result.py \
   --result /app/output/result.json --case /input/case.json
 ```
 
-See `SKILL.md` for the complete step-by-step protocol and the non-negotiables. Read only the references you need from `references/`.
+`finalize_result.py` re-runs verification, registers a newer supplied PDF, auto-runs `check_deck.py`, maps every contract field, and writes the audit/evidence/version artifacts. `check_deck.py` and `verify_deck.py` can be run separately for earlier diagnosis.
 
-## Repository map
+---
 
-| Path | Role |
-|---|---|
-| `SKILL.md` | Loadable skill entrypoint (workflow, rules, commands). |
-| `references/` | Detailed schemas and playbooks (route, outline, edit ops, evidence/numbers, template/render, result contract, failures, quick prompt). |
-| `scripts/intake.py` | Case/file/template/material intake; route/constraints; case brief; skeleton result. |
-| `scripts/parse_sources.py` | PDF/text/DOCX/PPTX/CSV/XLSX/image extraction, captions, figures, tables, page renders. |
-| `scripts/pptx_common.py` | Low-level python-pptx/XML/template helpers. |
-| `scripts/core.py` | Shared contract/text/json/log helpers. |
-| `scripts/inspect_deck.py`, `build_deck.py`, `edit_deck.py`, `page_diff.py` | Inventory, template-aware assembly, surgical edits, and per-page diffs. |
-| `scripts/verify_deck.py` | Evidence/number/template/render verification. |
-| `scripts/render_preview.py` | Honest PDF registration/rendering checks. |
-| `scripts/finalize_result.py` | Contract mapping, evidence map, notes, gold standard, diff, version/run logs. |
-| `scripts/check_result.py` | Mechanical result/contract/artifact check. |
-| `scripts/selftest.py` | Reproducible synthetic generation+edit self-test (no binaries shipped). |
-| `examples/` | Synthetic fixture, case, outline, ops, illustrative result, invocation. |
-| `SUBMISSION.md` | Required task submission narrative (好任务/好作品/好效果). |
-| `VALIDATION.md` | Detailed local validation record and A/B protocol. |
-| `requirements.txt` | Tested/minimum Python dependencies. |
-| `LICENSE` | MIT license. |
-| `GITHUB_URL.txt` | Public work link (first line) and skill entrypoint (second line). |
-| `references/failure-playbook.md` | Known failure modes and recovery. |
+## Evidence and data model
 
-## Validation snapshot
+- Every slide needs at least one evidence item: `{locator, page, quote, supports}`; `quote` is checked against the parsed source. Numbers—including table cells and chart values—must occur in the cited evidence/page, a case constraint, or the source material.
+- Figures are original raster images placed with contain; native tables are editable cells; native charts use real categories/series from the outline and are checked against the stored chart XML. Charts from unsupported source types (scatter/radar/bubble/stock) are reported and should be preserved as source images, not fabricated.
+- Captions must be present, rendered, and paired with a `source_loc`. `verify_deck.py` checks caption rendering, source metadata, visual data provenance and actual stored data vs the outline.
+- `constraint_audit` reports audience, slide count, duration and a rough talk-time estimate from notes (130 English words/min + 220 CJK chars/min; evidence blocks excluded). Notes are often cues, so this is informational.
+- `source_coverage` summarizes slides with evidence, evidence-item count, narrative completeness and source files. It is a coverage summary, not a claim that every source paragraph is quoted.
+- Charts/tables can be reproduced from real values; if a source visual cannot be extracted or its values are unavailable, state the limitation or keep the original image.
 
-Full details and commands are in [`VALIDATION.md`](VALIDATION.md). Summary from the authoring environment:
+## Result contract and artifacts
 
-| Test | Result |
-|---|---|
-| **Real paper, generation** (`Attention Is All You Need`, real PDF via office tool) | 8 slides; 8/8 notes; 8/8 evidence; verification **19 pass / 0 warn / 0 fail**; original template master/layout/theme parts preserved (raw+canonical); rendered PDF 8 pages; contract **8/8**; `status: complete`; `check_result` pass. |
-| **Real PDF, edit** (synthetic fixture, office-rendered) | 4 slides; 4/4 notes/evidence; verification **16 pass / 1 advisory warn / 0 fail** (generic title on an intentionally untouched slide); **1/1 untouched slide raw-identical**; masters/layouts/themes raw preserved; page diff: changed 1,2, added 4; 2 version records; contract 8/8; `status: complete`; `check_result` pass. |
-| **Packaged selftest, no external renderer** | Generation 3 slides (3/3 notes/evidence), edit 4 slides (4/4 notes/evidence); 0 hard verification failures; template/edit preservation and page diff pass; `check_result` pass. Result is `partial` with only `rendered_preview` null because the authoring environment has no PDF renderer for the selftest; this is the designed honest behavior. |
+`finalize_result.py` fills every `output_contract` field plus `case_id`, mirrors contract values under `output_contract`, and records null reasons in `null_reasons`/`unanswered`. Artifacts include:
 
-The local real-paper test is **not** an official hidden-case result and no benchmark score is claimed here. The Playground worker runs the fixed 3-case A/B and records the official comparison.
+- `deck.pptx`, real `render/deck.pdf` and `render-report.json`
+- `verification.json`, `consistency_scan.json` (whole-deck format/template/PDF audit)
+- `evidence_map.json`, `speaker_notes.md`, `page_gold_standard.json`
+- `page_diff.json` / source→final deviations, `change_diff`/`version_diff.json`, `change_log.json`, `run.log`
+- `template_manifest.json`, `layout_mapping.json`, template inheritance evidence
+- source assets, `outline.json`/`built_outline.json`, assembly/edit reports, versioned decks
+- `result.json` with `constraint_audit`, `source_coverage`, `narrative_summary`, `uncertainty`, `changes`, `version_records` and `artifacts`
 
-The reason `rendered_preview` can be null in the selftest: the skill package is text-only and the authoring DSH Python had no LibreOffice; the outer authoring environment's office conversion tool was used to validate the full-complete paths. The rendered preview is the only contract field that becomes null when no renderer exists; all evidence/notes/template/edit checks still run.
+`status` is `complete` only when the deck, required artifacts, notes/evidence, real preview, field mapping, target-template checks (when applicable) and consistency audit are all acceptable. Missing pieces are reported honestly as `partial` with reasons.
 
-## Design boundaries
+---
 
-- The agent, not the scripts, decides what the paper's main message is and which claims deserve slides. The scripts do not generate scientific content.
-- Only raster figures are placed; SVG/EMF must be converted by runtime tools. Charts are not redrawn from memory.
-- No web search, literature review, or scientific data analysis.
-- Text overflow/layout checks are estimate-based; visual inspection of rendered pages is required when a renderer exists.
-- PDF extraction can miss vector tables or interleave columns; the failure playbook explains OCR/sidecar/region-render recovery.
-- No prepared answers, hidden-case data, or credentials are included.
+## Local validation (public/synthetic fixtures, not official results)
 
-## License
+Full details and commands are in [`VALIDATION.md`](VALIDATION.md). The official 3-case A/B score is the platform's and is not claimed here. The synthetic/generation/adapt/chart/edit fixtures below were run with the packaged scripts and real office PDF conversion in the authoring environment.
 
-MIT — see [`LICENSE`](LICENSE).
+| Case | Route | Result |
+|---|---|---|
+| `generation-full`: Attention paper + public target template (4 sample slides), 12 contract fields | generate | **8 slides**, verification **pass**, consistency **pass**, template preserved **true**, contract **12/12**, `check_result` pass, **complete**, 0 warnings |
+| `adapt-full`: public starting deck + target template + paper, 13 contract fields | adapt | **3 slides**, target template inherited, source→final page deviations, source v1 + adapted v2, verification **pass**, consistency **pass**, contract **13/13**, **complete**, 0 warnings |
+| `chart-full`: synthetic target template case with native chart data, 12 fields | generate | **3 slides**, stored chart categories/series match outline, chart values supported, verification **pass**, consistency **pass**, contract **12/12**, **complete**, 0 warnings |
+| `edit-target`: same-design target template + starting deck, local edit, 11 fields | edit | **4 slides**, untouched slides byte-identical (2/2), target template preserved **true**, chart added, version records source v1/edited v2, contract **11/11**, verification **pass**, consistency **pass**, **complete** |
+| `edit-full`: local edit with no target template, 9 fields | edit | **4 slides**, untouched slides preserved, chart added, source v1/edited v2, contract **9/9**, verification **pass**, consistency **pass**, **complete** |
+| `selftest.py` | generate + edit | exit 0, no errors; final status partial only because the authoring environment has no PDF renderer in selftest |
 
-## Related work and acknowledgement
+Before/after engine check (same public 8-slide Attention outline, same public target template): final v1 builder output audited by v2 → **4 `OVERFLOW_EST` errors, 6 `TITLE_TOO_LONG` warnings**; v2 builder output → **0 errors, 0 warnings**; both preserve the target template. This isolates engine improvements, not the official base-Agent comparison.
 
-The task prompt and the Agentic Science Playground interface conventions inspired this work. Public academic-slide skill packages and the challenge's published reference attempts were reviewed for problem framing and interface expectations; this implementation, documentation, synthetic fixtures, and tests were written independently. No third-party code, hidden case data, or prepared answers were copied.
+Representative rendered pages were visually inspected (title, figure, table, chart) for fit, caption, table header, chart label and placeholder-prompt behavior during development.
+
+---
+
+## Boundaries and related work
+
+The skill is deliberately **not** a paper-review, literature-search, data-analysis or scientific-visualization algorithm. It uses the real values, figures, tables and document structure given in the case, and asks the agent to make the content decisions.
+
+Compared with common alternatives:
+
+- **python-pptx** gives editable native objects but no template-capability audit, evidence/number/data checks, surgical edit preservation or contract/result packaging.
+- **Marp/Slidev** are productive Markdown-to-slides systems, typically HTML/PDF-first; they do not natively preserve a supplied PowerPoint master/layout/placeholder hierarchy or unchanged-slide byte identity.
+- **Gamma/Copilot/Beautiful.ai** generate designed slides; they do not enforce a supplied corporate/academic master with evidence-level source binding, chart/table data comparison, local untouched-slide preservation, and a replayable audit trail.
+- **Academic template kits** provide designs; they do not turn a paper's claims into a target-template deck with per-slide evidence and reviewable data binding.
+
+The distinctive contribution is the combination of real target-template execution, source-grounded evidence/number checks, native chart/table data binding, byte-preserving local edits, whole-deck/PDF audits, and a contract-complete, replayable result.
+
+## Package map
+
+- `SKILL.md` — runtime instructions and route/quality rules
+- `scripts/` — 16 deterministic scripts (intake, template analysis, extraction, build/edit, render/verify/audit, finalize, result check, selftest)
+- `references/` — 9 focused references (workflow, input/route, outline schema, edit ops, evidence/numbers, template/render, result contract, failure recovery, quick prompt)
+- `examples/` — synthetic generation, edit, chart and illustrative-result fixtures
+- `CHANGELOG.md`, `README.md`, `SUBMISSION.md`, `VALIDATION.md`, `LICENSE`, `requirements.txt`, `GITHUB_URL.txt`
+
+Text-only package: no pre-baked decks, no binary test outputs, no credentials.
+
+## Known limits
+
+- Native chart reconstruction covers column/bar/line/pie/doughnut/area; scatter/radar/bubble/stock and complex multi-plot charts are flagged and should be preserved as source images. Chart values must originate from real source values.
+- Pictures are raster; vector-only figure regions may need the runtime's PDF rendering/OCR tools.
+- Text fit is estimate-based (word/CJK-aware); visual inspection of the actual render remains the final check. Office renderers differ in PICTURE-placeholder behavior; the safe role map avoids PICTURE layouts by default.
+- PDF title/font checks are heuristic and depend on the renderer's text extraction; wrapped titles are normalized.
+- Targets differ by runtime; the effective readability floors never raise a template's own base ladder, but very dense templates may still need page splits.
+- The talk-time audit is a rough notes-based estimate, not a timing proof; audience/language fit is not machine-verified.
+- This repository and its validation do not contain or claim access to the official hidden cases or official A/B scores.
+
+## Environment
+
+Python 3.12.14; python-pptx 1.0.2; lxml 6.1.3; Pillow 12.3.0; pypdf 7.4.0 (optional PyMuPDF for rendering checks). See `requirements.txt`.

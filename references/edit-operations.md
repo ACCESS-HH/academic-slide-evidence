@@ -1,6 +1,16 @@
 # Edit operations
 
-Use this route when the case provides a slide-bearing starting deck and asks for local changes. The goal is surgical editing: change only the requested slides and prove that the untouched slides, masters, layouts, themes, and their relationships stayed byte-identical.
+> **First-class content-editing route.** Use this when the case provides a
+> slide-bearing starting deck and asks for local changes (rewrite/compress/expand,
+> change audience/language, add a table/chart/image, add/delete/reorder slides,
+> iterative revisions). A target template may be present when it already uses the
+> same master/layout/theme design (or is the same file); it remains the final
+> preservation reference. If the target design is different, use the **adapt**
+> route instead: edit `outline_from_deck.json` and rebuild with `build_deck.py`.
+
+The goal is surgical editing: change only the requested slides and prove that the
+untouched slides, masters, layouts, themes, and their relationships stayed
+byte-identical.
 
 ## Workflow
 
@@ -107,7 +117,8 @@ If unsure, run `inspect_deck.py` and read `deck_inventory.json`/`deck_brief.md`.
 ```
 
 - `after` is 0-based in the same sense as the builder's slide budget: `after: 3` inserts after the third slide. To append, use the current slide count as `after`.
-- The builder selects a template layout from `role`/content (`title`, `section`, `closing`, `figure`, `table`, `two_column`, or content), fills placeholders, adds figures/tables, and writes notes. It avoids picture-placeholder layouts by default.
+- The builder selects a template layout from `role`/content (`title`, `section`, `closing`, `figure`, `table`, `two_column`, or content), fills placeholders, adds figures/tables/charts, and writes notes. It avoids picture-placeholder layouts by default.
+- `add_slide` accepts native `charts` (same schema as the outline: real categories/series, caption, `source_loc`, evidence). The chart is editable; the same stored-data, numeric, caption and provenance checks apply. Unsupported chart types should be preserved as source images rather than fabricated.
 - If you need a title slide mid-deck, use `role: "title"` only when the narrative calls for it; a section/closing role is usually better.
 - The added slide is in the raw-package new-parts set; its relationships are new. If its part name collides with a deleted slide, the edit tool tracks created paths and uses the new bytes.
 

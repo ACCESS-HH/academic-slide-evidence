@@ -1,149 +1,150 @@
-# Validation record
+# Local validation record — v2
 
-This document records local, reproducible validation of `academic-slide-evidence`. It is **not** the official 3-case Playground A/B evaluation, and no official score is claimed. The hidden test cases/whiteboard were not accessible in the authoring environment.
+This records what was actually run in the authoring environment for
+`academic-slide-evidence` v2. It uses **public demo material and synthetic
+fixtures**. The official three fixed cases, whiteboard and A/B scores were not
+available; no official score is claimed here.
 
 ## Environment
 
-- Python 3.12.14
-- `python-pptx` 1.0.2, `lxml` 6.1.3, `Pillow` 12.3.0, `pypdf` 7.4.0
-- `PyMuPDF` is optional; the pypdf path is used when it is absent. The PyMuPDF path was also exercised with a separate interpreter that has `fitz` (9 captions, 4 tables, 15 page renders on the test PDF).
-- PDFs for the full-complete tests were produced by the authoring environment's office conversion tool. The packaged selftest does not assume a particular office tool and records `unavailable` when none is available.
-- No hidden case material was used. The real-paper test used the public **Attention Is All You Need** paper (arXiv 1706.03762v7); the other fixtures are explicitly synthetic.
+- Python 3.12.14; python-pptx 1.0.2; lxml 6.1.3; Pillow 12.3.0; pypdf 7.4.0
+- PDF conversion: the authoring runtime's office tool (real exported PDFs; not
+  fabricated by the skill)
+- No access to official hidden cases or the official whiteboard
 
-## 1. Synthetic self-test (`scripts/selftest.py`)
+## Fixtures
 
-The selftest generates a synthetic fixture, a template, a starting deck, an edit case, and runs the actual scripts as subprocesses. It ships no binary test artifacts.
+- **Public demo target/source**: the public `pku-efficiency3-skills` demo target
+  template (4 sample slides, 11 layouts, 1 master) and `deck_edit.pptx` starting
+  deck, plus the public Attention paper (arXiv:1706.03762).
+- **Synthetic**: case/outline/evidence/ops fixtures created for generation,
+  target-template adaptation, chart data binding and two local-edit routes. These
+  are not official cases.
+- The chart example in `examples/` is derived from the same clearly-labelled
+  synthetic chart fixture.
 
-```bash
-python /skills/weekly-skill/scripts/selftest.py
+## Final results (v2 scripts, fresh PDFs)
+
+| Fixture | Route | Slides | Verification | Consistency | Contract | Outcome |
+|---|---|---:|---|---|---|---|
+| `generation-full`: Attention paper + public target template; 12 fields | generate | 8 | pass | pass | 12/12 | complete; 18 artifacts; 0 warnings |
+| `adapt-full`: public starting deck + target template + paper; 13 fields | adapt | 3 | pass | pass | 13/13 | complete; 20 artifacts; target preserved true; source v1 + adapted v2; 0 warnings |
+| `chart-full`: synthetic target-template case with native chart; 12 fields | generate | 3 | pass | pass | 12/12 | complete; 18 artifacts; stored chart data matched; 0 warnings |
+| `edit-target`: same-design target template + starting deck; 11 fields | edit | 4 | pass | pass | 11/11 | complete; 19 artifacts; 2/2 untouched slides raw-identical; target preserved true; source v1 + edited v2; 0 warnings |
+| `edit-full`: local edit with no target template; 9 fields | edit | 4 | pass | pass | 9/9 | complete; 18 artifacts; source v1 + edited v2; 0 warnings |
+| `selftest.py` (packaged self-test) | generate + edit | 3 / 4 | warn (no renderer) | n/a | 0.929 each | exit 0, no errors; `partial` only because the selftest environment has no PDF renderer; `check_result` exit 0 |
+
+All `check_result.py` runs exited 0. The deck/result self-check summaries reported
+`ready_for_delivery=true`, missing_artifacts `[]` and template preservation where
+applicable.
+
+### PDF/render and evidence checks
+
+- Every final case above has a real rendered PDF whose page count matches the
+  deck; `check_deck` reported no empty-placeholder prompts and no missing image
+  pages. The public target template's sample slides were removed; its masters,
+  layouts and themes were retained.
+- `generation-full`: notes and evidence on 8/8 slides; 15 evidence items;
+  four-part narrative present; `source_coverage` 8/8; target template
+  preserved.
+- `adapt-full`: 3/3 slides with evidence; source-deck→final page diff changed
+  titles/notes/body as expected; version records source v1 + adapted v2;
+ 4 evidence items; narrative derived and marked `derived_from_slides`.
+- `chart-full`: 2 series × 3 categories, values 78.2/84.5/91.0 and
+  70.1/73.4/77.8; actual stored chart data matched the outline; chart values
+  appeared in the cited evidence; `chart_data` and `numeric_tokens_overall`
+  passed; data labels were suppressed because a dense multi-series chart causes
+  overlap (recorded adaptation), and the page was visually inspected.
+- `edit-target`: 2/2 untouched slides raw-identical; masters/layouts/themes raw
+  preserved; target template preservation true; chart added via `add_slide`;
+  page diff changed slide 2 and added slide 4.
+- `edit-full`: same local-edit evidence with no target template; output complete
+  and no warnings.
+- `verify_deck.py` now also compares stored table rows against the outline. The
+  generation table (two BLEU rows) matched; table/caption/source checks produced
+  no warnings in the final generation run.
+
+### Constraint/time audit
+
+Each final local case includes `constraint_audit` (audience, target slide count,
+duration and a rough notes-based talk-time estimate). For the synthetic fixtures
+the speaker notes are short cues, so the estimates are below the target duration
+(e.g. 2.09 min of notes for the 10-min generation fixture). The audit is
+informational (stored and shown), not a fabricated claim that the talk fits the
+budget. `SKILL.md` now tells the agent to budget notes by target duration; real
+case notes should be authored to fit. No `within_time_budget=true` value was
+forged.
+
+## Before/after: v1 final engine vs v2 on the same input
+
+To isolate the engine change, the final v1 builder and the v2 builder were run on
+the same public Attention outline and public target template (the v2 build is
+`generation-full` above).
+
+- **v1 final deck** audited by the v2 whole-deck checker:
+  - 4 `OVERFLOW_EST` errors (body/text boxes ranging from about 138pt to 356pt in height),
+  - 6 `TITLE_TOO_LONG` warnings,
+  - target template preservation itself was true.
+- **v2 deck** audited by the same checker: 0 errors, 0 warnings; target template
+  preserved.
+- This is an **engine-level before/after on the same outline/material/template**,
+  not the official base-Agent comparison. The platform runs that comparison.
+
+## Visual QA and bugs fixed during v2
+
+Representative pages (title, figure, table, chart, edited slide) were rendered
+and inspected. The review found and corrected:
+
+- body text clipped on the 8-slide architecture page under the first estimator
+  (switched to word/CJK-aware wrapping with bullet indentation; rebuilt page
+  fits);
+- a two-column table header wrapping mid-word (minimum column width; `BLEU`
+  header stays intact);
+- overlapping labels on a two-series chart (dense-chart label suppression);
+- titles counted twice as body overflow (title is now audited only by the
+  title check);
+- PDF title matching for titles that wrap across lines (normalization fixed);
+- stale PDFs being used by finalize when a fresh `--render-pdf` was supplied
+  (finalize now re-registers a newer/different PDF);
+- caption boxes estimated from raw character counts (now use the same
+  word/CJK-aware line estimation);
+- route misclassification of target-template + same-design starting deck (now
+  uses master/layout/theme digests; local-edit route preserves untouched slides);
+- effective floors forcing dense templates upward (floors are
+  `min(default, template base)`; template bases and requested/effective values
+  are recorded);
+- native charts/table data previously only checked for placement; v2 reads back
+  the stored chart/table data, checks citations for visual values and warnings
+  for missing captions/source metadata.
+
+## What was not validated
+
+- Official three-case × repetition A/B, custom scoring breakdown and hidden
+  whiteboard: not available to the author.
+- A real base-Agent vs Skill-Agent local A/B: not run; the before/after above is
+  v1 engine vs v2 engine, and the platform owns the official comparison.
+- Scan/OCR-heavy PDFs, non-Latin templates, 12pt template bodies, and every
+  renderer/font combination: the engine handles the visible fixtures; additional
+  runtime-specific inspection is still required. The effective-floor logic and
+  unsupported-chart handling are implemented but not exhaustively matrix-tested.
+- Exact talk-time/audience fit: `constraint_audit` is a rough notes estimate, not
+  a proof of presentation duration.
+- Source-level image identity against the original page beyond aspect/crop and
+  citation checks; figures are kept as source images, but a formal image
+  provenance classifier is out of scope.
+
+## Reproduction
+
+The packaged `scripts/selftest.py` runs generation and local-edit checks without
+a PDF renderer and reports honest `partial` when no render is available. The
+public `examples/README.md` gives the minimal generate/adapt/edit calls. For
+full validation, provide real material/template/starting-deck inputs, produce a
+real PDF with the runtime office tool, then run:
+
+```text
+intake.py -> [build_deck.py | edit_deck.py] -> render_preview.py
+-> finalize_result.py (auto verify + check_deck) -> check_result.py
 ```
 
-Result in the authoring environment (no LibreOffice in the DSH Python, so the external office tool was not used inside the selftest):
-
-| Metric | Generation | Edit |
-|---|---|---|
-| Result status | partial (no PDF renderer) | partial (no PDF renderer) |
-| Slide count | 3 / 3 | 4 / 4 |
-| Speaker-note coverage | 3/3 | 4/4 |
-| Page-evidence coverage | 3/3 | 4/4 |
-| Verification | 0 hard failures; only render-unavailable warning | 0 hard failures; generic-title warning on an intentionally untouched slide + render-unavailable warning |
-| Template preservation | masters/layouts/themes raw+canonical true for original parts | masters/layouts/themes raw+canonical true |
-| Edit preservation | n/a | 1/1 untouched slide raw-identical |
-| Page diff | plan-vs-final, no changed slides | changed [1,2], added [4], removed [] |
-| Contract fields | 7 filled, 1 null with reason (`rendered_preview`) | 7 filled, 1 null with reason (`rendered_preview`) |
-| Version records | 1 | 2 (source + edited) |
-| `check_result.py` | pass | pass |
-| Overall selftest | `status: ok`, exit 0 | |
-
-Before/after for the synthetic edit route:
-
-| | Starting deck | Final edited deck |
-|---|---|---|
-| Slides | 3 | 4 |
-| Titles | `SweetSpot (draft)`, `Problem`, `Method` | `SweetSpot: a synthetic spaced-repetition study`, `Fixed schedules ignore forgetting curves`, `Method` (untouched), `Recall rises from 61% to 78% in the synthetic fixture` |
-| Slides with speaker notes | 1/3 | 4/4 |
-| Page-evidence mappings | none in the starting deck | 4/4 |
-| Template preservation | baseline | masters/layouts/themes raw-identical |
-| Untouched method slide | baseline | 1/1 raw-identical |
-
-The only null contract field in this selftest is `rendered_preview`, because the authoring DSH Python had no renderer. The finalize logic correctly marks such results partial and the checker accepts the explained null. This is the intended honest behavior, not a pipeline failure.
-
-## 2. Real-paper generation test (authoring environment, office-rendered)
-
-- Input: public Attention Is All You Need PDF (15 pages) parsed by the pypdf path.
-- Template: a locally generated zero-slide template (the real challenge templates are supplied at runtime).
-- Outline: 8 slides authored by the agent with exact quotes, original figures, a native table, notes, and narrative.
-- PDF: produced by the office conversion tool; registered with `render_preview.py`.
-- Final run:
-
-| Check | Result |
-|---|---|
-| Slide count | 8 |
-| Speaker notes | 8/8 |
-| Page evidence | 8/8 |
-| `verify_deck.py` | **19 pass / 0 warn / 0 fail** |
-| Template masters/layouts/themes | original parts raw+canonical preserved; new theme2 part created for added content |
-| Rendered PDF | 8 pages, page count matches, all title text present |
-| Contract fields | 8/8 |
-| `result.json` status | **complete** |
-| `check_result.py` | pass |
-| Visual spot-check | title slide, architecture figure slide, results table slide inspected via office render; no placeholder prompts or cropped figures observed |
-
-During the first local run the verifier reported two advisory numeric issues: a venue year in a figure caption was not covered by the cited page, and closing-slide numbers (28.4/41.8) were repeated without re-citing the abstract. The outline was corrected (caption cleaned; abstract quotes added to the closing slide), the deck rebuilt, re-rendered, and the final run was 0 warnings. This demonstrates the intended corrective loop rather than suppressing warnings.
-
-## 3. Edit test with a real rendered preview (synthetic fixture)
-
-Same synthetic fixture as the selftest, but the final edited deck was converted by the office tool and registered as a real PDF:
-
-| Check | Result |
-|---|---|
-| Final slides | 4 |
-| Speaker notes | 4/4 |
-| Page evidence | 4/4 |
-| `verify_deck.py` | **16 pass / 1 advisory warn / 0 fail** |
-| Advisory warning | untouched page title `Method` is generic; left unchanged to preserve the source page byte-for-byte |
-| Untouched slide preservation | **1/1 raw-identical** (`ppt/slides/slide3.xml`) |
-| Master/layout/theme preservation | raw true, canonical true |
-| Page diff | changed [1,2], added [4], removed [] |
-| Rendered PDF | 4 pages, page count matches |
-| Contract fields | 8/8 |
-| `result.json` status | **complete** |
-| `check_result.py` | pass |
-| Version records | source v1 + edited v2 |
-
-The untouched-slide warning is reported, not hidden. A real user can decide whether to accept the style of the preserved page or explicitly authorize touching it; the edit pipeline itself does not silently modify it.
-
-## 4. Additional local edit checks
-
-Earlier local edit tests (source deck 3 slides; ops include text replacement, notes, move/duplicate/add, delete, image insert, and figure slide addition) confirmed:
-
-- package raw restoration preserved untouched slides and masters/layouts/themes;
-- move/duplicate/add/delete operations produced valid decks that reopened with python-pptx and rendered;
-- deleting and then adding a slide with the same part name was handled by created-slide tracking (the new slide bytes were used);
-- inserting a picture over existing body text now produces an overlap warning in `edit_report.json` and `result.uncertainty`;
-- source-vs-final `page_diff.json` reports changed/added/removed pages and per-page note/text diffs.
-
-These tests are not all included as package selftests because they require binary fixtures; the packaged selftest covers the generation route, an add_slide-with-table edit, preservation, and rendering-unavailable honesty using a runtime-generated fixture.
-
-## 5. Fair comparison protocol
-
-The official comparison is run by the Playground Worker with the fixed 3 cases, fixed inputs/templates, and three repetitions per condition (base Agent vs Skill Agent). This package does not ship hidden cases or whiteboard answers.
-
-For a reproducible comparison, both conditions can be evaluated with the same deterministic checks:
-
-1. **Completion**: deck opens; slide count/order roles; notes coverage; export exists.
-2. **Evidence integrity**: every slide has a mapping; quotes found in actual sources; cited page consistent; numeric tokens supported by evidence/page/source; figure/table labels aligned.
-3. **Template fidelity**: master/layout/theme content preserved; for edits, untouched slides/parts raw-identical.
-4. **Render fidelity**: PDF page count matches; title text present; font list sane; no placeholder prompts in inspected pages.
-5. **Contract**: all output_contract fields mirrored; nulls have reasons; status not overstated.
-6. **Cost/effort signals**: model requests, tool calls, pages reworked, validation/render rounds, manual edits. These are recorded by the platform/harness, not invented here.
-
-The skill's `verify_deck.py` and `check_result.py` are public and can be applied to both base and skill outputs; `render_preview.py` records the render facts. The local edit before/after table above is a mechanical example, not the official A/B.
-
-## 6. Reproduce the local checks
-
-```bash
-# The packaged selftest (no hidden data, no binaries shipped).
-python /skills/weekly-skill/scripts/selftest.py
-
-# On a real case, after generating/editing and registering a PDF:
-python /skills/weekly-skill/scripts/verify_deck.py \
-  --deck /app/output/deck.pptx --outline /app/work/built_outline.json \
-  --workdir /app/work --out /app/output/verification.json \
-  --render-report /app/output/render/render-report.json
-python /skills/weekly-skill/scripts/finalize_result.py \
-  --case /input/case.json --deck /app/output/deck.pptx \
-  --outline /app/work/built_outline.json \
-  --workdir /app/work --output-dir /app/output
-python /skills/weekly-skill/scripts/check_result.py \
-  --result /app/output/result.json --case /input/case.json
-```
-
-## 7. Known limitations of this validation
-
-- No hidden-case access: local tests cannot predict the official fixed-case scores.
-- The authoring environment's PDF renderer was external to the DSH Python; the selftest therefore stops at partial when run there. The complete render paths were validated separately with the office tool.
-- Public Attention paper and synthetic fixtures are easier to inspect than a random hidden paper; real cases may contain scanned pages, exotic layouts, or missing material. The failure-playbook covers these, but they remain environment-dependent.
-- Text overflow and visual quality are checked by layout estimates plus rendered-page inspection, not by formal geometry proof.
-- Only raster source figures are supported; vector table/figure extraction depends on the PDF backend and may require the provided PDF/OCR tools.
-- The local test template was generated for validation; the official runtime templates were not available. Template preservation logic and raw edit preservation were tested on that template and on multiple synthetic decks, not on the hidden master files.
+Do not treat this document as an official score. The official score is assigned
+by the Playground worker from its own fixed cases and comparison.

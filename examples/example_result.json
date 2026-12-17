@@ -83,6 +83,41 @@
   "uncertainty": [
     "The example material is synthetic; no scientific conclusion about real learners should be drawn."
   ],
+  "template_manifest": {
+    "schema": "academic-slide-template-manifest/v1",
+    "note": "abbreviated illustrative value; the real finalize copies the full manifest",
+    "role_preferred_safe": {"title": "Title Slide", "content": "Title and Content"},
+    "readability_floors_pt": {"title": 20, "body": 14, "caption": 10}
+  },
+  "layout_mapping": {
+    "target_template": "/tmp/example-in/template.pptx",
+    "note": "abbreviated illustrative value",
+    "actual_layout_sequence": [
+      {"slide": 1, "layout": "Title Slide"},
+      {"slide": 2, "layout": "Title and Content"},
+      {"slide": 3, "layout": "Title and Content"}
+    ]
+  },
+  "template_inheritance": {
+    "checked": true,
+    "template_preserved": true,
+    "note": "abbreviated illustrative value; theme/layout/master comparisons are real fields"
+  },
+  "consistency_scan": {
+    "status": "pass",
+    "summary": {"errors": 0, "warnings": 0, "infos": 0},
+    "findings": [],
+    "report": "/app/output/consistency_scan.json"
+  },
+  "font_audit": {
+    "theme_fonts": ["Theme Major", "Theme Minor"],
+    "note": "abbreviated illustrative value"
+  },
+  "page_deviations": {
+    "path": "/app/output/page_diff.json",
+    "source": "outline-vs-final",
+    "note": "abbreviated illustrative value"
+  },
   "changes": [
     {"step": "plan", "change": "merged problem and method framing into one page", "why": "3-slide, 4-minute example"},
     {"step": "render", "change": "registered a real PDF preview", "why": "visual inspection"},
@@ -98,6 +133,12 @@
     ], "null_reason": null},
     "speaker_notes": {"value": "Speaker notes are embedded in the PPTX notes pages for 3/3 slides.", "null_reason": null},
     "rendered_preview": {"value": "/app/output/render/deck.pdf", "null_reason": null},
+    "template_manifest": {"value": {"note": "see top-level illustrative value"}, "null_reason": null},
+    "layout_mapping": {"value": {"note": "see top-level illustrative value"}, "null_reason": null},
+    "template_inheritance": {"value": {"template_preserved": true, "note": "illustrative"}, "null_reason": null},
+    "consistency_scan": {"value": {"status": "pass", "summary": {"errors": 0, "warnings": 0}}, "null_reason": null},
+    "font_audit": {"value": {"note": "see top-level illustrative value"}, "null_reason": null},
+    "page_deviations": {"value": {"path": "/app/output/page_diff.json"}, "null_reason": null},
     "narrative_summary": {"value": {
       "problem": "Fixed schedules ignore forgetting curves.",
       "method": "Compare two schedules with identical total review time.",

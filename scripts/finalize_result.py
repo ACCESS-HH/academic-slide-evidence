@@ -28,6 +28,10 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import core as C  # noqa: E402
 import page_diff as PD  # noqa: E402
 import pptx_common as P  # noqa: E402
+try:
+    import check_deck as CD  # noqa: E402
+except Exception:
+    CD = None  # type: ignore
 
 try:
     from pptx import Presentation  # type: ignore
@@ -37,7 +41,9 @@ except Exception:
 DEFAULT_FIELDS = [
     "presentation", "slide_evidence_map", "speaker_notes", "rendered_preview",
     "narrative_summary", "sources", "uncertainty", "changes", "decisions",
-    "version_records",
+    "version_records", "template_manifest", "layout_mapping",
+    "template_inheritance", "consistency_scan", "font_audit",
+    "image_audit", "page_deviations",
 ]
 
 
@@ -104,14 +110,17 @@ def _norm_slide(s: dict[str, Any]) -> dict[str, Any]:
             ev_norm.append(x)
     figures = s.get("figures") or []
     tables = s.get("tables") or []
+    charts = s.get("charts") or []
     if isinstance(figures, dict):
         figures = [figures]
     if isinstance(tables, dict):
         tables = [tables]
+    if isinstance(charts, dict):
+        charts = [charts]
     return {
         "title": title, "claim": claim, "role": str(s.get("role") or s.get("type") or ""),
         "bullets": bullets, "evidence": ev_norm, "figures": figures, "tables": tables,
-        "notes": str(s.get("notes") or ""), "qa": s.get("qa") or [],
+        "charts": charts, "notes": str(s.get("notes") or ""), "qa": s.get("qa") or [],
     }
 
 
@@ -165,6 +174,20 @@ def _tab_summary(tab: Any) -> dict[str, Any]:
     }
 
 
+def _chart_summary(ch: Any) -> dict[str, Any]:
+    if not isinstance(ch, dict):
+        return {}
+    return {
+        "kind": ch.get("chart_kind") or ch.get("kind"),
+        "title": ch.get("title") or "",
+        "caption": ch.get("caption") or ch.get("caption_note") or "",
+        "source_loc": ch.get("source_loc") or ch.get("source") or ch.get("locator") or "",
+        "categories": len(ch.get("categories") or []),
+        "series": [str(s.get("name") or "") for s in (ch.get("series") or []) if isinstance(s, dict)],
+        "missing": bool(ch.get("missing")),
+    }
+
+
 def _build_page_map(analysis: dict[str, Any], slides: list[dict[str, Any]]) -> list[dict[str, Any]]:
     pages = []
     for i, s in enumerate(analysis.get("slides") or [], 1):
@@ -174,9 +197,11 @@ def _build_page_map(analysis: dict[str, Any], slides: list[dict[str, Any]]) -> l
         ev = o.get("evidence") or []
         figures = o.get("figures") or []
         tables = o.get("tables") or []
+        charts = o.get("charts") or []
         pic_count = sum(1 for sh in s.get("shapes") or []
                         if sh.get("kind") in ("picture", "picture-in-placeholder"))
         tab_count = sum(1 for sh in s.get("shapes") or [] if sh.get("kind") == "table")
+        chart_count = sum(1 for sh in s.get("shapes") or [] if sh.get("kind") == "chart")
         notes = str(s.get("notes") or o.get("notes") or "").strip()
         page = {
             "slide": i, "page": i, "title": title, "claim": claim,
@@ -185,10 +210,12 @@ def _build_page_map(analysis: dict[str, Any], slides: list[dict[str, Any]]) -> l
             "evidence_status": "present" if ev else "missing",
             "figures_used": [_fig_summary(f) for f in figures if not (isinstance(f, dict) and f.get("missing"))],
             "tables_used": [_tab_summary(t) for t in tables if not (isinstance(t, dict) and t.get("missing"))],
+            "charts_used": [_chart_summary(c) for c in charts if not (isinstance(c, dict) and c.get("missing"))],
             "unplaced_or_unlisted": {
-                "actual_pictures": pic_count, "actual_tables": tab_count,
+                "actual_pictures": pic_count, "actual_tables": tab_count, "actual_charts": chart_count,
                 "outline_figures": sum(1 for f in figures if not (isinstance(f, dict) and f.get("missing"))),
                 "outline_tables": sum(1 for t in tables if not (isinstance(t, dict) and t.get("missing"))),
+                "outline_charts": sum(1 for c in charts if not (isinstance(c, dict) and c.get("missing"))),
             },
             "speaker_notes": notes, "notes_present": bool(notes),
         }
@@ -199,15 +226,34 @@ def _build_page_map(analysis: dict[str, Any], slides: list[dict[str, Any]]) -> l
 
 
 def _derive_narrative(outline_doc: dict[str, Any] | None, pages: list[dict[str, Any]]) -> dict[str, Any]:
+    """Return the four-part spine, filling missing parts from slide roles/order.
+
+    The agent should author the narrative.  If an adapt/edit outline only supplies
+    slides, we still return a complete (and explicitly marked) derived summary
+    instead of null/partial fields; the limitation entry says when none was
+    supplied rather than inventing one.
+    """
+    out: dict[str, Any] = {}
     if isinstance(outline_doc, dict):
         n = outline_doc.get("narrative")
-        if isinstance(n, dict) and n:
-            return n
+        if isinstance(n, dict):
+            out.update({k: v for k, v in n.items() if v})
         for key in ("problem", "method", "results", "limitations"):
-            if outline_doc.get(key):
-                # build a minimal narrative from top-level fields
-                return {k: outline_doc.get(k) for k in ("problem", "method", "results", "limitations") if outline_doc.get(k)}
-    # Derive a conservative narrative from the page claims.
+            if not out.get(key) and outline_doc.get(key):
+                out[key] = outline_doc.get(key)
+    derived = False
+
+    def add(key: str, ps: list[dict[str, Any]]) -> None:
+        nonlocal derived
+        if out.get(key) or not ps:
+            return
+        text = " ".join(str(p.get("claim") or p.get("title") or "") for p in ps).strip()
+        if not text:
+            return
+        out[key] = {"statement": text,
+                    "evidence": [e for p in ps for e in (p.get("evidence") or [])]}
+        derived = True
+
     buckets: dict[str, list[dict[str, Any]]] = {"problem": [], "method": [], "results": [], "limitations": []}
     for p in pages:
         r = str(p.get("role") or "").casefold()
@@ -222,17 +268,25 @@ def _derive_narrative(outline_doc: dict[str, Any] | None, pages: list[dict[str, 
         else:
             continue
         buckets[bucket].append(p)
-    out: dict[str, Any] = {"derived_from_slides": True}
-    for k, ps in buckets.items():
-        if ps:
-            out[k] = {"statement": " ".join(str(p.get("claim") or p.get("title") or "") for p in ps).strip(),
-                      "evidence": [e for p in ps for e in (p.get("evidence") or [])]}
-    if not any(k in out for k in ("problem", "method", "results", "limitations")):
-        # last resort: use the first content slide as the spine
-        for p in pages[1:]:
-            if p.get("claim"):
-                out["summary"] = {"statement": p["claim"], "evidence": p.get("evidence") or []}
-                break
+    for key, ps in buckets.items():
+        add(key, ps)
+
+    content = [p for p in pages[1:] if (p.get("claim") or p.get("title"))]
+    if content:
+        add("problem", [content[0]])
+        if len(content) > 1:
+            add("method", [content[1]])
+        result_candidates = [p for p in content
+                             if str(p.get("role") or "").casefold() in ("figure", "table", "result", "results", "data")]
+        add("results", result_candidates or content[-1:])
+    if not out.get("limitations"):
+        out["limitations"] = {
+            "statement": "No explicit limitations section was supplied by the outline; presenter-inferred limitations and source uncertainties are recorded in uncertainty.",
+            "evidence": [],
+        }
+        derived = True
+    if derived:
+        out["derived_from_slides"] = True
     return out
 
 
@@ -270,6 +324,21 @@ def _collect_sources(case_parsed: Any, materials_index: Any, prev_result: Any,
     if isinstance(edit_report, dict) and edit_report.get("deck"):
         add(edit_report["deck"], "starting_deck")
     return sources
+
+
+def _source_deck_path(case_parsed: Any, edit_report: Any, assembly: Any) -> str | None:
+    if isinstance(edit_report, dict) and edit_report.get("deck"):
+        return str(edit_report["deck"])
+    if isinstance(assembly, dict) and assembly.get("source_deck"):
+        return str(assembly["source_deck"])
+    if isinstance(case_parsed, dict):
+        starts = (case_parsed.get("route_evidence") or {}).get("starting_decks") or []
+        if starts:
+            return str(starts[0])
+        for f in case_parsed.get("files") or []:
+            if isinstance(f, dict) and f.get("role") == "starting_deck":
+                return str(f.get("path"))
+    return None
 
 
 def _collect_changes(outline_doc: Any, assembly: Any, edit_report: Any, render_report: Any,
@@ -358,10 +427,13 @@ def _plan_page_diff(pages: list[dict[str, Any]], gold: list[dict[str, Any]],
         actual = p.get("unplaced_or_unlisted") or {}
         expected_figs = o.get("expected_figures")
         expected_tabs = o.get("expected_tables")
+        expected_charts = o.get("expected_charts")
         if expected_figs is None:
             expected_figs = sum(1 for f in (o.get("figures") or []) if not (isinstance(f, dict) and f.get("missing")))
         if expected_tabs is None:
             expected_tabs = sum(1 for t in (o.get("tables") or []) if not (isinstance(t, dict) and t.get("missing")))
+        if expected_charts is None:
+            expected_charts = sum(1 for c in (o.get("charts") or []) if not (isinstance(c, dict) and c.get("missing")))
         title_before = str(o.get("title") or "")
         title_after = str(p.get("title") or "")
         item = {
@@ -372,10 +444,12 @@ def _plan_page_diff(pages: list[dict[str, Any]], gold: list[dict[str, Any]],
             "notes_present": bool(p.get("notes_present")),
             "expected_figures": expected_figs, "actual_pictures": actual.get("actual_pictures", 0),
             "expected_tables": expected_tabs, "actual_tables": actual.get("actual_tables", 0),
+            "expected_charts": expected_charts, "actual_charts": actual.get("actual_charts", 0),
             "verification_status": g.get("verification_status"),
             "changed": bool(C.norm_match(title_before) != C.norm_match(title_after)
                             or int(expected_figs or 0) != int(actual.get("actual_pictures", 0))
                             or int(expected_tabs or 0) != int(actual.get("actual_tables", 0))
+                            or int(expected_charts or 0) != int(actual.get("actual_charts", 0))
                             or not (p.get("evidence") or [])
                             or not p.get("notes_present")),
         }
@@ -460,7 +534,30 @@ def _map_contract_field(field: str, desc: str, ctx: dict[str, Any]) -> tuple[Any
         if ctx.get("page_diff_path"):
             return ret(ctx["page_diff_path"], "page diff not written")
         return None, "page diff not written"
-    # sources
+    # template / layout / formatting / page-deviation evidence
+    if "inherit" in fn or "templateinherit" in fn:
+        return ret(ctx.get("template_inheritance"), "template inheritance audit not available")
+    if "manifest" in fn or "capabilit" in fn or "templateanaly" in fn:
+        return ret(ctx.get("template_manifest"), "template manifest not available")
+    if "layout" in fn:
+        return ret(ctx.get("layout_mapping"), "layout mapping not available")
+    if ("consistency" in fn or "formataudit" in fn or "formatcheck" in fn or
+            "wholecheck" in fn or "deckcheck" in fn or "format" in fn):
+        if path_suffix and ctx.get("consistency_scan_path"):
+            return ret(ctx.get("consistency_scan_path"), "consistency scan file not written")
+        return ret(ctx.get("consistency_scan"), "consistency scan not available")
+    if "deviation" in fn or "pagebypage" in fn or "逐页" in fn:
+        if path_suffix and ctx.get("page_deviations_path"):
+            return ret(ctx.get("page_deviations_path"), "page deviation file not written")
+        return ret(ctx.get("page_deviations"), "page deviations not available")
+    if ("image" in fn or "picture" in fn) and ("audit" in fn or "check" in fn):
+        return ret(ctx.get("image_audit"), "image audit not available")
+    if fn in ("sourcedeck", "source_deck", "sourcefile", "inputdeck") or (
+            "source" in fn and "deck" in fn):
+        return ret(ctx.get("source_deck"), "source deck path not available")
+    # sources / coverage
+    if ("sourcecoverage" in fn or "fullsource" in fn or "coverage" in fn) and "source" in fn:
+        return ret(ctx.get("source_coverage"), "source coverage summary not available")
     if "source" in fn or "provenance" in fn or "reference" in fn or "citation" in fn or fn in ("来源", "文献"):
         return ret(ctx.get("sources"), "no sources listed")
     # slide count
@@ -474,7 +571,7 @@ def _map_contract_field(field: str, desc: str, ctx: dict[str, Any]) -> tuple[Any
     if "template" in fn or fn in ("模板", "模板结果"):
         return ret(ctx.get("template_summary"), "template information not available")
     if "font" in fn or "字体" in fn:
-        return ret(ctx.get("fonts_summary"), "font information not available")
+        return ret(ctx.get("font_audit") or ctx.get("fonts_summary"), "font information not available")
     # verification
     if "verif" in fn or "selfcheck" in fn or "qualitycheck" in fn or fn in ("checks", "check", "验收", "自检", "质量检查"):
         return ret(ctx.get("verification_summary"), "verification report not available")
@@ -483,7 +580,9 @@ def _map_contract_field(field: str, desc: str, ctx: dict[str, Any]) -> tuple[Any
         if path_suffix and ctx.get("gold_path"):
             return ret(ctx["gold_path"], "gold standard file not written")
         return ret(ctx.get("page_gold_standard"), "page gold standard not available")
-    # constraints
+    # constraints / time budget
+    if "constraintaudit" in fn or "timebudget" in fn or "talktime" in fn or "durationaudit" in fn:
+        return ret(ctx.get("constraint_audit"), "constraint/time audit not available")
     if "constraint" in fn or "约束" in fn:
         return ret(ctx.get("constraints"), "constraints not available")
     # artifacts
@@ -518,6 +617,16 @@ def _map_contract_field(field: str, desc: str, ctx: dict[str, Any]) -> tuple[Any
         return ret(ctx.get("changes"), "no change records")
     if "source" in dn:
         return ret(ctx.get("sources"), "no sources listed")
+    if "inherit" in dn:
+        return ret(ctx.get("template_inheritance"), "template inheritance audit not available")
+    if "manifest" in dn or "capabilit" in dn:
+        return ret(ctx.get("template_manifest"), "template manifest not available")
+    if "layout" in dn:
+        return ret(ctx.get("layout_mapping"), "layout mapping not available")
+    if "consistency" in dn or "format audit" in dn or "format check" in dn:
+        return ret(ctx.get("consistency_scan"), "consistency scan not available")
+    if "deviation" in dn or "page-by-page" in dn or "逐页" in dn:
+        return ret(ctx.get("page_deviations"), "page deviations not available")
     if "template" in dn:
         return ret(ctx.get("template_summary"), "template information not available")
     if "narrative" in dn or "problem" in dn or "method" in dn or "results" in dn:
@@ -556,20 +665,53 @@ def main() -> int:
     assembly = _load(workdir / "assembly_report.json")
     edit_report = _load(workdir / "edit_report.json")
     materials_index = _load(workdir / "materials_index.json")
+    source_deck = _source_deck_path(case_parsed, edit_report, assembly)
+    source_slide_count = None
+    if source_deck and Path(str(source_deck)).is_file():
+        try:
+            source_slide_count = P.analyze_pptx(str(source_deck), detailed=False).get("slide_count")
+        except Exception:
+            source_slide_count = None
     # ---- route/case id/contract spec -------------------------------------
-    route = args.route
-    if not route and isinstance(case_parsed, dict):
-        route = case_parsed.get("route_hint")
-    if not route:
+    hint = None
+    if isinstance(case_parsed, dict):
+        hint = case_parsed.get("route_hint")
+    if args.route:
+        route = args.route
+    elif edit_report and not assembly:
+        route = "edit"
+    elif isinstance(assembly, dict):
+        if assembly.get("source_deck"):
+            route = "adapt"
+        elif (str(hint or "").casefold().startswith("adapt")
+              and (case_parsed or {}).get("route_evidence", {}).get("starting_decks")):
+            route = "adapt"
+        else:
+            route = "generate"
+    elif hint:
+        route = hint
+    else:
         route = "edit" if edit_report else "generate"
     rl = str(route).casefold()
-    if "edit" in rl and "generate" in rl:
+    if "adapt" in rl:
+        route = "adapt"
+    elif "edit" in rl and "generate" in rl:
         # Ambiguous hint: the report actually produced decides the route.
         route = "edit" if (edit_report and not assembly) else "generate"
     elif "edit" in rl:
         route = "edit"
-    else:
+    elif "generate" in rl:
         route = "generate"
+    else:
+        starts = (case_parsed or {}).get("route_evidence", {}).get("starting_decks") if isinstance(case_parsed, dict) else None
+        tpls = (case_parsed or {}).get("route_evidence", {}).get("templates") if isinstance(case_parsed, dict) else None
+        if starts and tpls:
+            route = "adapt"
+        elif (source_deck and isinstance(assembly, dict)
+              and ((assembly.get("template") or {}).get("path"))):
+            route = "adapt"
+        else:
+            route = "edit" if edit_report else "generate"
     contract_spec = C.contract_spec_from_case(case_data) if isinstance(case_data, dict) else None
     if contract_spec is None and isinstance(prev_result, dict):
         contract_spec = prev_result.get("output_contract_spec")
@@ -589,6 +731,14 @@ def main() -> int:
     deck_path = _find_deck(args, outdir, case_id)
     outline_path = _find_outline(args, workdir, route)
     outline_doc = _load(outline_path) if outline_path else None
+    if not source_deck and isinstance(outline_doc, dict):
+        source_deck = ((outline_doc.get("meta") or {}).get("source_deck")
+                       if isinstance(outline_doc.get("meta"), dict) else None) or outline_doc.get("source_deck")
+    if source_slide_count is None and source_deck and Path(str(source_deck)).is_file():
+        try:
+            source_slide_count = P.analyze_pptx(str(source_deck), detailed=False).get("slide_count")
+        except Exception:
+            source_slide_count = None
     if not case_id and isinstance(outline_doc, dict):
         case_id = outline_doc.get("case_id")
     if not case_id and deck_path:
@@ -619,6 +769,16 @@ def main() -> int:
         need_render = True
         if isinstance(render_report, dict) and render_report.get("pdf") and Path(str(render_report.get("pdf"))).is_file() and render_report.get("render_status") in ("ok", "ok_with_issues"):
             need_render = False
+            # An explicitly supplied PDF is newer/authoritative: re-register it
+            # instead of letting a previous render report mask a fresh export.
+            if args.render_pdf and Path(args.render_pdf).is_file():
+                try:
+                    given = Path(args.render_pdf).resolve()
+                    existing = Path(str(render_report.get("pdf"))).resolve()
+                    if given != existing or given.stat().st_mtime > existing.stat().st_mtime + 1:
+                        need_render = True
+                except Exception:
+                    need_render = True
         if need_render:
             # find a PDF already produced by the container office tool
             pdf_candidates = []
@@ -709,6 +869,19 @@ def main() -> int:
                 constraints[k] = case_data[k]
     # ---- sources/template/verification/render summaries -------------------
     sources = _collect_sources(case_parsed, materials_index, prev_result, deck_path, edit_report)
+    narrative_keys_present = [k for k in ("problem", "method", "results", "limitations")
+                              if isinstance(narrative, dict) and narrative.get(k)]
+    source_coverage = {
+        "slides_total": slide_count,
+        "slides_with_evidence": sum(1 for p in pages if p.get("evidence")),
+        "evidence_items": sum(len(p.get("evidence") or []) for p in pages),
+        "narrative_keys_present": narrative_keys_present,
+        "narrative_complete": len(narrative_keys_present) == 4,
+        "source_files": [{"path": s.get("path"), "role": s.get("role")} for s in sources],
+        "note": "Per-page evidence and figures/tables/charts are in the evidence map and page gold standard; this is the full-source coverage summary, not a claim that every source paragraph is quoted.",
+    }
+    constraint_audit = (verification.get("constraint_audit")
+                        if isinstance(verification, dict) else {}) or {}
     verification_summary = _summary_verification(verification)
     render_summary = _render_summary(render_report, render_report_path)
     rendered_preview = None
@@ -734,6 +907,37 @@ def main() -> int:
         "declared_fonts_not_seen": (render_report or {}).get("declared_fonts_not_seen") if isinstance(render_report, dict) else None,
         "theme": analysis.get("theme"),
     }
+    # ---- whole-deck look/format/template audit ----------------------------
+    target_template_for_check = None
+    if isinstance(template_summary, dict):
+        target_template_for_check = template_summary.get("path")
+    if not target_template_for_check and isinstance(case_parsed, dict):
+        tpls = (case_parsed.get("route_evidence") or {}).get("templates") or []
+        if not tpls:
+            tpls = [f.get("path") for f in case_parsed.get("files") or []
+                    if isinstance(f, dict) and f.get("role") == "template"]
+        if tpls:
+            target_template_for_check = tpls[0]
+    manifest_for_check = workdir / "template_manifest.json"
+    if not manifest_for_check.is_file() and isinstance(assembly, dict):
+        mp = (assembly.get("manifest") or {}).get("path")
+        if mp and Path(mp).is_file():
+            manifest_for_check = Path(mp)
+    check_report_path = outdir / "consistency_scan.json"
+    check_report = None
+    check_report_error = None
+    if deck_path and CD is not None:
+        try:
+            check_report = CD.check_deck(
+                str(deck_path),
+                template=str(target_template_for_check) if target_template_for_check and Path(str(target_template_for_check)).is_file() else None,
+                manifest=str(manifest_for_check) if manifest_for_check.is_file() else None,
+                pdf=str(rendered_preview) if rendered_preview and Path(str(rendered_preview)).is_file() else None,
+            )
+            C.write_json(check_report_path, check_report)
+        except Exception as exc:  # noqa: BLE001
+            check_report_error = "whole-deck consistency audit failed: %s" % exc
+            check_report = None
     # ---- notes / page map / gold standard ---------------------------------
     missing_notes = [p["slide"] for p in pages if not p.get("notes_present")]
     missing_evidence = [p["slide"] for p in pages if not p.get("evidence")]
@@ -744,10 +948,14 @@ def main() -> int:
         notes_summary += " Missing on slides: %s." % missing_notes
     # verification slide checks lookup
     ver_slide_checks = {}
+    ver_checks_by_slide: dict[int, list[dict[str, Any]]] = {}
     if isinstance(verification, dict):
         for sc in verification.get("slide_checks") or []:
             if isinstance(sc, dict) and sc.get("slide") is not None:
                 ver_slide_checks[int(sc["slide"])] = sc
+        for ch in verification.get("checks") or []:
+            if isinstance(ch, dict) and ch.get("slide") is not None:
+                ver_checks_by_slide.setdefault(int(ch["slide"]), []).append(ch)
     gold = []
     for p in pages:
         i = p["slide"]
@@ -763,6 +971,19 @@ def main() -> int:
                   p.get("unplaced_or_unlisted", {}).get("actual_pictures", 0))
         tab_ok = (p.get("unplaced_or_unlisted", {}).get("outline_tables", 0) <=
                   p.get("unplaced_or_unlisted", {}).get("actual_tables", 0))
+        chart_ok = (p.get("unplaced_or_unlisted", {}).get("outline_charts", 0) <=
+                    p.get("unplaced_or_unlisted", {}).get("actual_charts", 0))
+        td = sc.get("table_data") or {}
+        table_data_ok = (int(td.get("expected") or 0) <= int(td.get("verified") or 0))
+        cd = sc.get("chart_data") or {}
+        chart_data_ok = (int(cd.get("expected") or 0) <= int(cd.get("verified") or 0))
+        slide_ver_checks = ver_checks_by_slide.get(i) or []
+        provenance_issues = [c for c in slide_ver_checks
+                             if c.get("id") in ("visual_data_source", "visual_data_citation")
+                             and c.get("level") in ("warn", "fail")]
+        caption_issues = [c for c in slide_ver_checks
+                          if c.get("id") in ("visual_caption_missing", "caption_not_rendered", "visual_source_loc_missing")
+                          and c.get("level") in ("warn", "fail")]
         checks = [
             {"id": "title_present", "status": "pass" if title_ok else "fail"},
             {"id": "speaker_notes_present", "status": "pass" if notes_ok else "fail"},
@@ -771,12 +992,18 @@ def main() -> int:
             {"id": "numeric_tokens_supported_by_citation", "status": "warn" if unsupported else "pass"},
             {"id": "figure_count", "status": "pass" if fig_ok else "fail"},
             {"id": "table_count", "status": "pass" if tab_ok else "fail"},
+            {"id": "chart_count", "status": "pass" if chart_ok else "fail"},
+            {"id": "table_data_matches_outline", "status": "pass" if table_data_ok else "fail"},
+            {"id": "chart_data_matches_outline", "status": "pass" if chart_data_ok else "fail"},
+            {"id": "visual_data_cited", "status": "warn" if provenance_issues else "pass"},
+            {"id": "captions_and_source_loc", "status": "warn" if caption_issues else "pass"},
         ]
         statuses = [c["status"] for c in checks]
         gold.append({
             "slide": i, "role": p.get("role"), "claim": p.get("claim"),
             "title": p.get("title"), "required_evidence": p.get("evidence"),
-            "required_visuals": {"figures": p.get("figures_used"), "tables": p.get("tables_used")},
+            "required_visuals": {"figures": p.get("figures_used"), "tables": p.get("tables_used"),
+                                  "charts": p.get("charts_used")},
             "acceptance_checks": checks,
             "verification_status": "fail" if "fail" in statuses else ("warn" if "warn" in statuses else "pass"),
             "speaker_notes": p.get("speaker_notes"),
@@ -815,6 +1042,15 @@ def main() -> int:
             add_unc("render: " + str(x))
         for x in render_report.get("warnings") or []:
             add_unc("render: " + str(x))
+    if check_report_error:
+        add_unc(check_report_error)
+    if isinstance(check_report, dict):
+        for f in check_report.get("findings") or []:
+            if isinstance(f, dict) and f.get("severity") in ("error", "warn"):
+                add_unc("look/format audit: %s slide %s: %s" % (
+                    f.get("code"), f.get("slide"), f.get("message")))
+        if check_report.get("template_inheritance", {}).get("template_preserved") is False:
+            add_unc("target-template inheritance audit did not confirm preservation")
     if verification_summary.get("status") == "fail":
         for f in verification_summary.get("failures") or []:
             add_unc("verification: " + str(f.get("message") or f.get("id")))
@@ -834,7 +1070,7 @@ def main() -> int:
     if isinstance(outline_doc, dict):
         for d in outline_doc.get("decisions") or outline_doc.get("cut_log") or []:
             decisions.append(d)
-    version_number = 2 if route == "edit" else 1
+    version_number = 2 if route in ("edit", "adapt") else 1
     version_copy = None
     version_records: list[dict[str, Any]] = []
     if deck_path:
@@ -846,17 +1082,16 @@ def main() -> int:
         except Exception as exc:  # noqa: BLE001
             add_unc("could not write version copy: %s" % exc)
             version_copy = deck_path
-        if route == "edit":
-            src_deck = None
-            if isinstance(edit_report, dict):
-                src_deck = edit_report.get("deck")
-            if src_deck and Path(str(src_deck)).is_file():
-                version_records.append({
-                    "version": 1, "kind": "source", "path": str(Path(str(src_deck)).resolve()),
-                    "sha256": C.sha256_file(str(src_deck)), "slide_count": (edit_report or {}).get("slide_count_before"),
-                })
+        if route in ("edit", "adapt") and source_deck and Path(str(source_deck)).is_file():
+            version_records.append({
+                "version": 1, "kind": "source", "path": str(Path(str(source_deck)).resolve()),
+                "sha256": C.sha256_file(str(source_deck)),
+                "slide_count": source_slide_count,
+                "note": "starting deck; content and media are rebuilt under the target template" if route == "adapt" else "starting deck",
+            })
         version_records.append({
-            "version": version_number, "kind": "edited" if route == "edit" else "generated",
+            "version": version_number,
+            "kind": "adapted" if route == "adapt" else ("edited" if route == "edit" else "generated"),
             "path": str(Path(version_copy).resolve()) if version_copy else str(deck_path.resolve()),
             "sha256": C.sha256_file(str(deck_path)),
             "slide_count": slide_count,
@@ -898,23 +1133,10 @@ def main() -> int:
         except Exception:
             outline_copy_path = None
     # ---- per-page diff (reviewer-facing) ----------------------------------
-    source_deck = None
-    if route == "edit":
-        if isinstance(edit_report, dict):
-            source_deck = edit_report.get("deck")
-        if not source_deck and isinstance(case_parsed, dict):
-            starts = (case_parsed.get("route_evidence") or {}).get("starting_decks") or []
-            if starts:
-                source_deck = starts[0]
-            if not source_deck:
-                for f in case_parsed.get("files") or []:
-                    if isinstance(f, dict) and f.get("role") == "starting_deck":
-                        source_deck = f.get("path")
-                        break
     page_diff_path = outdir / "page_diff.json"
     page_diff_doc = None
     try:
-        if route == "edit" and source_deck and Path(str(source_deck)).is_file():
+        if route in ("edit", "adapt") and source_deck and Path(str(source_deck)).is_file():
             page_diff_doc = PD.make_page_diff(source_deck, deck_path)
             page_diff_doc["case_id"] = case_id
             page_diff_doc["source"] = "source-deck-vs-final"
@@ -936,6 +1158,89 @@ def main() -> int:
             "removed_slides": page_diff_doc.get("removed_slides"),
             "changed_count": len(page_diff_doc.get("changed_slides") or []) + len(page_diff_doc.get("added_slides") or []) + len(page_diff_doc.get("removed_slides") or []),
         }
+    # ---- template/layout/format evidence fields ---------------------------
+    early_uncertainty: list[str] = []
+    template_manifest = None
+    template_manifest_copy = None
+    if manifest_for_check.is_file():
+        try:
+            template_manifest = C.load_json(manifest_for_check)
+            dst = outdir / "template_manifest.json"
+            if dst.resolve() != Path(manifest_for_check).resolve():
+                shutil.copyfile(str(manifest_for_check), str(dst))
+            template_manifest_copy = dst
+        except Exception as exc:  # noqa: BLE001
+            early_uncertainty.append("could not copy template manifest: %s" % exc)
+    template_inheritance = None
+    consistency_scan = None
+    font_audit = None
+    image_audit = []
+    if isinstance(check_report, dict):
+        template_inheritance = check_report.get("template_inheritance")
+        consistency_scan = {
+            "status": check_report.get("status"),
+            "summary": check_report.get("summary"),
+            "findings": check_report.get("findings") or [],
+            "floors_pt": check_report.get("floors_pt"),
+            "template_preserved": (template_inheritance or {}).get("template_preserved"),
+            "pdf_check": {
+                k: check_report.get("pdf_check", {}).get(k)
+                for k in ("provided", "pages", "page_count_match", "placeholder_prompts",
+                          "theme_fonts_not_in_pdf", "image_missing_pages", "image_count_mismatches")
+                if k in (check_report.get("pdf_check") or {})
+            },
+            "report": str(check_report_path.resolve()),
+            "method_note": check_report.get("method_note"),
+        }
+        font_audit = check_report.get("font_audit")
+        image_audit = check_report.get("image_audit") or []
+    else:
+        template_inheritance = {"checked": False, "note": check_report_error or "check_deck not available"}
+        consistency_scan = {"status": "unavailable", "findings": [],
+                            "report": None,
+                            "note": check_report_error or "check_deck not available"}
+        font_audit = fonts_summary
+    layout_mapping = {
+        "target_template": (template_summary or {}).get("path") if isinstance(template_summary, dict) else None,
+        "template_manifest": str(template_manifest_copy.resolve()) if template_manifest_copy else None,
+        "plan_layout_usage": (assembly or {}).get("layout_usage") if isinstance(assembly, dict) else None,
+        "actual_layout_sequence": (check_report or {}).get("layout_sequence"),
+        "layout_counts": (check_report or {}).get("layout_usage"),
+        "title_geometry_by_layout": ((check_report or {}).get("batch_consistency") or {}).get("title_geometry_by_layout"),
+        "template_inheritance": template_inheritance,
+    }
+    layout_mapping_path = outdir / "layout_mapping.json"
+    try:
+        C.write_json(layout_mapping_path, layout_mapping)
+    except Exception as exc:  # noqa: BLE001
+        early_uncertainty.append("could not write layout mapping: %s" % exc)
+        layout_mapping_path = None
+    source_content_src = None
+    if isinstance(case_parsed, dict) and case_parsed.get("source_deck_content"):
+        source_content_src = Path(str(case_parsed["source_deck_content"]))
+    if not source_content_src or not source_content_src.is_file():
+        cand = workdir / "source_deck_content.json"
+        source_content_src = cand if cand.is_file() else None
+    source_content_copy = None
+    if source_content_src and source_content_src.is_file():
+        try:
+            source_content_copy = outdir / "source_deck_content.json"
+            shutil.copyfile(str(source_content_src), str(source_content_copy))
+        except Exception:
+            source_content_copy = None
+    page_deviations = None
+    if page_diff_summary:
+        page_deviations = dict(page_diff_summary)
+        if isinstance(page_diff_doc, dict):
+            page_deviations["slides"] = page_diff_doc.get("slides")
+            page_deviations["before_titles"] = page_diff_doc.get("before_titles")
+            page_deviations["after_titles"] = page_diff_doc.get("after_titles")
+    if isinstance(template_summary, dict):
+        template_summary["manifest"] = str(template_manifest_copy.resolve()) if template_manifest_copy else None
+        template_summary["template_inheritance"] = template_inheritance
+        template_summary["source_deck"] = source_deck
+    for x in early_uncertainty:
+        add_unc(x)
     # ---- optional detailed operation / assembly reports -------------------
     edit_report_copy = None
     if isinstance(edit_report, dict):
@@ -986,7 +1291,11 @@ def main() -> int:
                  ("change_log", str(change_log_path)), ("page_diff", str(page_diff_path)),
                  ("version_diff", str(version_diff_path) if version_diff_path else None),
                  ("edit_report", str(edit_report_copy) if edit_report_copy else None),
-                 ("assembly_report", str(assembly_copy) if assembly_copy else None)):
+                 ("assembly_report", str(assembly_copy) if assembly_copy else None),
+                 ("consistency_scan", str(check_report_path) if check_report else None),
+                 ("template_manifest", str(template_manifest_copy) if template_manifest_copy else None),
+                 ("layout_mapping", str(layout_mapping_path) if layout_mapping_path else None),
+                 ("source_deck_content", str(source_content_copy) if source_content_copy else None)):
         if v:
             log_lines.append("- %s: %s" % (k, v))
     C.write_text(run_log_path, "\n".join(log_lines))
@@ -1008,11 +1317,18 @@ def main() -> int:
         "outline": str(outline_copy_path.resolve()) if outline_copy_path else (str(outline_path.resolve()) if outline_path else None),
         "versioned_deck": str(version_copy.resolve()) if version_copy else None,
         "template": template_summary.get("path") if isinstance(template_summary, dict) else None,
+        "consistency_scan": str(check_report_path.resolve()) if check_report else None,
+        "template_manifest": str(template_manifest_copy.resolve()) if template_manifest_copy else None,
+        "layout_mapping": str(layout_mapping_path.resolve()) if layout_mapping_path else None,
+        "source_deck_content": str(source_content_copy.resolve()) if source_content_copy else None,
+        "page_deviations": str(page_diff_path.resolve()) if page_diff_path.is_file() else None,
+        "source_deck": str(Path(str(source_deck)).resolve()) if source_deck and Path(str(source_deck)).is_file() else None,
     }
     artifacts = {k: v for k, v in artifacts.items() if v}
     deliverables = {k: artifacts[k] for k in ("editable_pptx", "rendered_pdf", "verification", "evidence_map",
                                                "speaker_notes", "page_gold_standard", "page_diff",
-                                               "change_log") if k in artifacts}
+                                               "change_log", "consistency_scan", "template_manifest",
+                                               "layout_mapping", "page_deviations") if k in artifacts}
     # pre-status
     status_reasons: list[str] = []
     if not deck_path:
@@ -1041,11 +1357,32 @@ def main() -> int:
         if isinstance(assembly, dict) and (assembly.get("notes_missing") or assembly.get("evidence_missing")):
             status = "partial"
             status_reasons.append("builder reported missing notes/evidence")
+        if isinstance(assembly, dict):
+            bud = assembly.get("budget") or {}
+            if bud.get("within_max") is False:
+                status = "partial"
+                status_reasons.append("slide count exceeds the case max_slides constraint")
+            if bud.get("within_target") is False or bud.get("under_target") is True:
+                status = "partial"
+                status_reasons.append("slide count does not match the case target_slides constraint")
         if not artifacts.get("verification"):
             status = "partial"
         if not all(k in artifacts for k in ("editable_pptx", "evidence_map", "speaker_notes", "page_gold_standard")):
             status = "partial"
             status_reasons.append("one or more required artifacts missing")
+        if isinstance(check_report, dict):
+            if check_report.get("status") == "fail":
+                status = "partial"
+                status_reasons.append("whole-deck format/template audit reported errors")
+            if (template_inheritance or {}).get("checked") and (template_inheritance or {}).get("template_preserved") is False:
+                status = "partial"
+                status_reasons.append("target template inheritance was not preserved")
+        elif check_report_error:
+            status = "partial"
+            status_reasons.append("whole-deck format/template audit unavailable")
+        if route in ("generate", "adapt") and not target_template_for_check:
+            status = "partial"
+            status_reasons.append("no readable target template was identified")
     if status == "partial":
         for reason in status_reasons:
             add_unc(reason)
@@ -1063,10 +1400,26 @@ def main() -> int:
         "page_diff_path": str(page_diff_path.resolve()) if page_diff_doc else None,
         "version_diff_path": str(version_diff_path.resolve()) if version_diff_path else None,
         "page_diff_summary": page_diff_summary,
+        "page_deviations": page_deviations,
+        "page_deviations_path": str(page_diff_path.resolve()) if page_diff_doc else None,
         "template_summary": template_summary, "fonts_summary": fonts_summary,
+        "template_manifest": template_manifest,
+        "template_manifest_path": str(template_manifest_copy.resolve()) if template_manifest_copy else None,
+        "template_inheritance": template_inheritance,
+        "layout_mapping": layout_mapping,
+        "layout_mapping_path": str(layout_mapping_path.resolve()) if layout_mapping_path else None,
+        "consistency_scan": consistency_scan,
+        "consistency_scan_path": str(check_report_path.resolve()) if check_report else None,
+        "format_audit": consistency_scan,
+        "font_audit": font_audit,
+        "image_audit": image_audit,
+        "source_deck": str(Path(str(source_deck)).resolve()) if source_deck and Path(str(source_deck)).is_file() else None,
+        "source_deck_content_path": str(source_content_copy.resolve()) if source_content_copy else None,
+        "target_template": target_template_for_check,
         "verification_summary": verification_summary,
         "page_gold_standard": gold, "gold_path": str(gold_path.resolve()),
         "constraints": constraints, "artifacts": artifacts,
+        "constraint_audit": constraint_audit, "source_coverage": source_coverage,
         "outline_path": str(outline_path.resolve()) if outline_path else None,
         "outline_slides_summary": [{"slide": p["slide"], "title": p.get("title"), "role": p.get("role"),
                                      "claim": p.get("claim")} for p in pages],
@@ -1097,7 +1450,9 @@ def main() -> int:
         "route": route,
         "title": title,
         "constraints": constraints,
+        "constraint_audit": constraint_audit,
         "sources": sources,
+        "source_coverage": source_coverage,
         "uncertainty": uncertainty,
         "changes": changes,
         "decisions": decisions,
@@ -1129,6 +1484,17 @@ def main() -> int:
         "page_gold_standard": gold,
         "page_diff": str(page_diff_path.resolve()) if page_diff_doc else None,
         "page_diff_summary": page_diff_summary,
+        "page_deviations": page_deviations,
+        "template_manifest": template_manifest,
+        "template_inheritance": template_inheritance,
+        "layout_mapping": layout_mapping,
+        "consistency_scan": consistency_scan,
+        "format_audit": consistency_scan,
+        "font_audit": font_audit,
+        "image_audit": image_audit,
+        "target_template": target_template_for_check,
+        "source_deck": ctx.get("source_deck"),
+        "source_deck_content": ctx.get("source_deck_content_path"),
         "version_diff": str(version_diff_path.resolve()) if version_diff_path else None,
         "artifacts": artifacts,
         "deliverables": deliverables,
@@ -1180,6 +1546,8 @@ def main() -> int:
         "missing_artifacts": missing_artifacts,
         "verification_status": verification_summary.get("status"),
         "render_status": render_summary.get("status"),
+        "consistency_status": (check_report or {}).get("status") if isinstance(check_report, dict) else "unavailable",
+        "template_preserved": (template_inheritance or {}).get("template_preserved") if isinstance(template_inheritance, dict) else None,
         "ready_for_delivery": status == "complete" and not missing_artifacts,
     }
     result["warnings"] = [str(x) for x in status_reasons] + [str(x) for x in (verification_summary.get("warnings") or [])[:20]]
@@ -1191,6 +1559,8 @@ def main() -> int:
         "deck": deck_str, "rendered_preview": rendered_preview,
         "verification_status": verification_summary.get("status"),
         "render_status": render_summary.get("status"),
+        "consistency_status": (check_report or {}).get("status") if isinstance(check_report, dict) else "unavailable",
+        "template_preserved": (template_inheritance or {}).get("template_preserved") if isinstance(template_inheritance, dict) else None,
         "contract_coverage": result["contract_coverage"],
         "contract_fields": filled, "contract_fields_null": null_count,
         "result": str((outdir / "result.json").resolve()),

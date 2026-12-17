@@ -1,104 +1,220 @@
-# Template, rendering, and preservation
+# Template, layout, rendering, and preservation
 
 ## Template inheritance
 
-An academic deck is judged partly on whether it stays inside the supplied template. Rebuilding a look-alike deck is not the same thing.
+An academic deck is judged partly on whether it truly stays inside the target
+template. A look-alike deck is not enough.
 
-`build_deck.py` opens the template, removes its existing slides by default (unless `--keep-template-slides`), and adds new slides using the template's own slide layouts and placeholders. It inherits:
+`build_deck.py` opens the target template, removes its existing sample slides by
+default (unless `--keep-template-slides`), and adds new slides using the
+template's own layouts and placeholders. It inherits:
 
 - slide size and margins;
-- master shapes, footer/date/slide-number placeholders;
-- layout geometry and placeholder hierarchy;
-- theme fonts, colors, and effects;
-- title/body/subtitle placeholder styles;
+- master shapes and theme fonts/colors/effects;
+- layout geometry and the placeholder hierarchy;
+- title/body/subtitle/body placeholder styles and type ladders;
+- footer/date/slide-number placeholders when the template's own sample slides use
+  them (captured before sample slides are removed and replayed on final slides);
 - notes master.
 
-It does not rewrite the theme, copy fonts by name only, or recreate a style from a screenshot. The assembly report records template hashes, the layout chosen for each slide, slides removed, warnings, and a raw/canonical preservation comparison for masters, layouts, and themes. Generation verification uses canonical preservation as the primary check because python-pptx can reserialize XML while preserving meaning.
+It does not rewrite masters/layouts/themes, copy font names by hand, or recreate a
+style from a screenshot. `assembly_report.json` records template hashes, each
+layout used, floors, size-ladder overrides, removed sample slides, chrome and a
+raw/canonical preservation comparison. `check_deck.py` independently compares the
+final package's masters/layouts/themes/theme and chrome against the target.
 
-Use `template_map.json` to inspect available layouts, placeholder roles, and theme fonts/colors before authoring an outline. If you set an explicit `layout`, use a real layout name from that file; otherwise let the builder choose by `role` and content.
+Read `template_brief.md` (or the quick-facts section in `case_brief.md`) before
+authoring/editing an outline; open `template_manifest.json` for the full detail. It contains:
 
-### Template vs starting deck
+- `layouts` with real placeholder geometry/types and master names;
+- `role_mapping` and `role_preferred_safe` (safe excludes picture-placeholder
+  layouts; used by default);
+- `theme.primary` colors/fonts and all theme parts;
+- `text_style_ladders_pt` (master/body/title/other ladders and sample runs);
+- `readability_floors_pt` (effective `min(default, template base)`; defaults title 20, body 14, caption 10), plus requested floors and template bases;
+- `chrome` (layout availability and target sample-slide usage);
+- `anomalies` (no title, no body, no picture layout, style below default floors,
+  multiple masters, sample slides present).
 
-- A zero-slide `.pptx` is a style template.
-- A deck with slides is a starting deck; for edits it is the source of truth. For an explicit rebuild, it may also serve as the template.
-- A picture already in a master/layout is template chrome; do not mistake it for the case's scientific figure.
-- If the template is unreadable, the builder can fall back to a default style and records a warning. That is a last resort. If the case supplied a template and it cannot be opened, mark the result partial; do not claim template compliance.
+Use explicit `layout` names only from the manifest; otherwise let the builder
+pick by role/content.
+
+### Target template vs source deck
+
+- A zero-slide `.pptx` is a style target.
+- A target template may contain sample slides. Sample slides are removed; their
+  masters/layouts/themes and sample chrome remain the style source.
+- A separate slide-bearing deck in the adapt route is the **content source**.
+  Its masters/layouts/themes are not copied into the output. The target template
+  is the only visual style source.
+- A deck with slides and no target template, with local-edit wording, is a
+  first-class edit source; use `edit_deck.py` and preserve untouched slides.
+  If a target template is also supplied and already uses the same design (or is
+  the same file), the edit route remains correct and the target is the audit
+  reference; when the target design differs, use adapt.
+- A picture in a template master/layout is chrome, not case science.
+- If the target template is unreadable, the builder can fall back to default
+  presentation style as a last resort and records a warning. Mark the result
+  partial; do not claim template compliance.
 
 ### Picture-placeholder safety
 
-Some office renderers (notably the LibreOffice path used in our local tests) draw a "Double-click to add an Image" prompt on **empty PICTURE placeholders**, and can leave that prompt overlapping an inserted image even after filling the placeholder. The builder therefore avoids picture-placeholder layouts by default. It uses content/two-content layouts and adds source images as free pictures with captions.
-
-- Do not pass `--allow-picture-placeholders` unless visual inspection in the target runtime proves the prompt is not rendered.
-- If a template's only layouts use picture placeholders, prefer a content layout and a free picture; record any resulting style deviation in `assembly_report.json` and uncertainty.
-- A picture must be a real raster image (PNG/JPEG). Convert SVG/EMF to raster with the runtime's tools first; do not fake an image.
+Some office renderers (notably the LibreOffice path used in our local tests) draw
+a “Double-click to add an Image” prompt on empty PICTURE placeholders and can
+leave it overlapping an inserted image even after filling. By default the builder
+avoids picture-placeholder layouts, using content/two-content/other non-picture
+target layouts and placing images as free pictures with captions. `role_preferred_safe`
+encodes this safe default. If you opt into a picture layout, verify the rendered
+PDF for prompts; `check_deck.py` and `verify_deck.py` report picture-placeholder
+layout risk. Do not ship a visible prompt.
 
 ## Images
 
-- Use the actual source figure from `materials_index.json`: the caption's `region_image` (best for vector figures) or an appropriate `embedded_images` entry.
-- Inspect the extracted image. Verify it contains the intended figure and not just body text from a caption region. Do not use an unviewed crop.
-- The builder fits images with **contain** inside the available rectangle; it does not stretch or crop. The verifier checks for `srcRect` crop rectangles and aspect-ratio distortion and warns.
-- Keep the source label, caption, and page/section locator with every figure. Evidence should cite the caption and the claim it supports.
-- Do not redraw a qualitative figure from memory. If you create a chart/table from data, label it "presenter-compiled from ..." and include source rows/values.
-- If a figure cannot be extracted, say so. Do not use a decorative placeholder image or invent a curve.
+- Use the actual source figure from `materials_index.json` (the caption's
+  `region_image` is best for vector figures; a specific `embedded_images` entry
+  may be better for a subfigure) or from `source_assets/` for an adapt route.
+- Inspect the image. Verify it contains the intended figure and not caption body
+  text. Do not use an unviewed crop.
+- The builder fits images with **contain** inside the available rectangle; it
+  never stretches or crops. `check_deck.py` reports aspect distortion and crop.
+- Keep the source label, caption and page/section locator with every figure.
+  Evidence should cite the caption and the claim it supports.
+- A source image skipped as a small/logo/decorative candidate is listed in
+  `source_deck_content.json`; restore it if it is an important figure.
+- If a figure cannot be extracted, state the limitation. Never use a decorative
+  placeholder or invent a curve.
 
 ## Tables
 
-- Tables are native PowerPoint tables (editable cells), not screenshots. `rows`/`csv` are normalized by the builder; the first row is a header by default.
-- Values must match the source exactly. A presenter-compiled table must be labeled and cite all source values.
-- Wide/long tables are compacted to fit; prefer fewer rows/columns or split the content across slides. Very small table fonts are a quality issue.
-- If a table exists only as an unreadable image/vector region, use the original table image as a figure and cite the table label/page rather than typing guessed values.
+- Tables are native editable PowerPoint tables, not screenshots. Rows/csv are
+  normalized; the first row is a header by default.
+- Values must match the source exactly. A presenter-compiled table must be
+  labeled and cite all source values.
+- Larger tables are compacted (row/column limits) with an explicit truncation
+  note; prefer fewer rows/columns or split across slides.
+- `check_deck.py` enforces a table font floor (at least the caption floor, default
+  10pt) and checks tables do not spill off-slide. Do not shrink table text below
+  that floor to make a table fit; cut rows or split.
+- If a table exists only as an unreadable image/vector region, use the original
+  table image as a figure and cite the table label/page rather than guessing.
 
-## Text fitting and practical limits
+## Charts
 
-The builder computes regions below titles, reserves space for captions, and sizes text/tables within slide/layout boundaries. It is an estimate, not a renderer. Text can still overflow with long titles, bullets, or ambiguous layouts.
+- `charts` outline objects create native editable charts from real categories and
+  series values. Supported kinds: column, bar, line, pie, doughnut, area.
+- The builder uses the target theme defaults (no hardcoded font names/colors), adds
+  title/axis titles/legend/data labels when supplied, and a caption below.
+- Values must be exact; do not invert or silently smooth data. `verify_deck.py`
+  compares stored categories/series to the outline, includes chart values in
+  numeric/citation checks, and checks caption/source_loc. Dense multi-series or
+  many-category charts suppress data labels automatically to avoid overlap.
+- Every chart needs a visible caption and `source_loc`; values must be traceable to
+  cited evidence/pages or source tables. If values cannot be recovered, keep the
+  source image and report the limitation.
+- `extract_deck.py` extracts the first plot's categories/series and chart title/
+  axis titles/legend. Multi-plot/combo/scatter/radar/bubble/stock charts are a
+  known limitation; preserve a source visual as an image or report the gap.
+  Never fabricate chart values.
 
-- Use action titles that fit (roughly a few words plus a result; avoid paragraphs in title placeholders).
-- Keep content slides to a handful of bullets; the verifier warns above five and on note-text overlap.
-- Inspect rendered pages for title wrapping, bullet overflow, caption clipping, table compression, and image overlap.
-- The verifier reports title/slide text in the rendered PDF and checks PDF page count; it does not measure exact PDF glyph boxes. Visual inspection is still required when a renderer is available.
+## Capacity ladder and text fitting
+
+`build_deck.py` reads the manifest's effective floors and base text styles. It is
+content-preserving by default:
+
+1. Estimate word/CJK-aware wrapped text height against the placeholder box
+   (including bullet indentation).
+2. Shrink the title/body type ladder proportionally down to the effective
+   readable floor (`min(default, template base)`; it never raises a dense
+   template's base).
+3. If still over, flag the page `needs_split` and record the ratio; do not silently
+   remove bullets or shrink below the floor.
+4. A page with `needs_split` needs a split or a recorded content cut—do not ship
+   it as "fit".
+
+The report records base/final sizes, scale, line estimates, overrides and
+`needs_split_slides`. `check_deck.py` independently estimates overflow and larger
+titles. Visual inspection of the rendered PDF is still required for tables,
+charts and font metrics.
+
+- Keep content slides to a handful of bullets; the verifier warns above five.
+- Use action titles that fit in about two lines; the builder shrinks titles to
+  the floor and flags remaining overflow.
+- Inspect rendered pages for title wrapping, bullet overflow, caption clipping,
+  table compression and image overlap.
 
 ## Fonts and export
 
-- `render_preview.py` records declared fonts from the PPTX and PDF fonts from the rendered PDF. Subset prefixes (e.g. `ABCDEE+Calibri`) are normal.
-- A declared font not seen in the PDF is a heuristic warning for substitution; inspect the rendered pages. Do not silently substitute a random font. Prefer the template's fonts; if the runtime lacks them, note the limitation rather than embedding unknown fonts.
-- Use the runtime's office tool for real conversion/rendering (`office_convert`, `office_render`, or equivalent). `render_preview.py` can invoke LibreOffice if `soffice` is installed; otherwise pass the PDF produced by the office tool with `--pdf`.
-- `render_preview.py` checks:
-  - PDF page count vs slide count;
-  - presence of each slide title's text in the corresponding rendered page (a blank/missing-glyph sanity check);
-  - PDF font list and declared-font heuristic;
-  - optional PNG export if PyMuPDF/poppler is available.
-- No renderer → `render_status: unavailable`, no fake PDF, result partial. Do not claim "rendered successfully".
+- The builder uses theme fonts/colors through target placeholders. Do not write
+  run-level font names or RGB colors. `check_deck.py` flags explicit overrides.
+- `check_deck.py` checks explicit run sizes below the title/body/caption floors,
+  table cell fonts, and bullets with explicit buFont. `verify_deck.py` and
+  `render_preview.py` check PDF page count/title text/font declarations.
+- Theme fonts not present in the PDF are flagged as a heuristic for substitution;
+  inspect rendered pages. Prefer the template's fonts. If the runtime lacks them,
+  record the limitation; do not silently embed unknown fonts.
+- Use the runtime's real office/PDF renderer (`office_convert`, `office_render`,
+  `pdf-render-tool` or equivalent). `render_preview.py` can invoke LibreOffice if
+  available; otherwise pass the PDF produced by the office tool with `--pdf`.
+- No renderer → `render_status: unavailable`, no fake PDF, result partial.
+
+## Whole-deck format audit
+
+`check_deck.py` is an independent read-back of the saved deck (not the builder's
+claims). It reports:
+
+- overflow/title/notes; font-size floors; font/color/bullet overrides;
+- image distortion, table geometry/fonts, off-slide shapes;
+- target-template layout/master/theme/slide-size preservation and extra/missing
+  parts;
+- layout usage, title geometry drift, chrome inheritance;
+- PDF page count, fonts, title text, images and placeholder prompts.
+
+Exit code 0 means usable (warnings allowed), 1 means error findings, 2 unreadable.
+Run it after every rebuild and fix errors before finalizing. The finalizer also
+auto-runs it and embeds its summary/fields in `result.json`.
 
 ## Preservation and versioning
 
-### Generation
+### Generation / adaptation
 
-The builder's assembly report records `masters_untouched_*`, `layouts_untouched_*`, `themes_untouched_*` (raw and canonical), existing template slides removed, and every adaptation. The verifier compares the final package's masters/layouts/themes with the template and reports raw/canonical results. Keep the template's style intact; do not intentionally rewrite master/layout XML.
+`assembly_report.json` records template hashes, layout usage, fit, chrome,
+preservation (raw/canonical), existing sample slides removed and adaptations.
+The verifier compares final masters/layouts/themes with the target; the audit
+compares them independently. Keep the target style intact.
 
-### Edit
+### Edit (local changes; same-design target optional)
 
-`edit_deck.py` writes a new PPTX with python-pptx, then merges original ZIP bytes back for all untouched parts:
+`edit_deck.py` writes a new PPTX with python-pptx, then merges original ZIP bytes
+back for untouched slides/rels/notes/masters/layouts/themes. The report records
+untouched-slide raw-identical counts, preservation, created/deleted parts and
+merge info. `finalize_result.py` writes source-vs-final `page_diff.json` plus the
+op-level `version_diff.json`.
 
-- untouched slides and their rels;
-- untouched notes and their rels;
-- masters, layouts, themes;
-- other package parts not affected by the edit.
+### Version records and page deviations
 
-Touched/created parts use the new bytes. The edit report records `untouched_slides_expected`, raw-identical count, master/layout/theme preservation, created/deleted parts, and the merge info. This is the evidence that a local edit did not damage the rest of the deck. `finalize_result.py` also writes a source-vs-final `page_diff.json` (titles, body text, notes, added/removed/changed slides) plus the op-level `version_diff.json`.
-
-### Version records
-
-- finalize copies the final deck to `/app/output/versions/deck_v1.pptx` for generation or `deck_v2.pptx` for an edit route (source = version 1 when identifiable).
-- `version_records` includes path, sha256, slide count, kind, version, and timestamp.
-- `change_log.json` includes changes and version records; `run.log` includes pipeline events and key artifacts.
-- The source deck is never modified. Roll back by rerunning `edit_deck.py` from the source with a revised `ops.json`; keep candidates/tags if doing multiple rounds.
+- Generation copies the final deck to `versions/deck_v1.pptx`; adapt and edit use
+  `deck_v2.pptx` and record source v1 when identifiable (source deck path/sha/
+  slide count) plus the new version.
+- Adapt/edit finalize compares the source deck with the final deck and writes
+  source-deck→final `page_diff.json` (aliased `page_deviations`); generation
+  writes plan-vs-final reconciliation.
+- `version_records` include path, sha256, slide count, kind, version and timestamp.
+- `change_log.json` includes changes and version records; `run.log` includes
+  pipeline events and key artifacts.
+- Source decks/templates are never modified. Roll back by rerunning from the input
+  with a revised outline/ops; keep candidates if doing multiple rounds.
 
 ## Acceptance checks this supports
 
-The final output should make it possible for a reviewer to verify:
+A reviewer should be able to verify:
 
-1. slide count, order, roles, title/claim, speaker notes, and export exist;
-2. every slide's evidence locator/quote is accurate; no invented numbers/citations/figures;
-3. the template's master/layout/theme/fonts/colors/footer are preserved (and untouched slides for edits);
-4. the rendered PDF matches the slide count and has visible titles/fonts; visual inspection is recorded in the report/limitations;
-5. source file, page gold standard, export, per-page diff, run log, and version records are present and linked from `result.json`.
+1. slide count/order, titles/claims, notes, target layouts and export exist;
+2. every slide's evidence locator/quote is accurate; no invented numbers/citations/figures/charts;
+3. the target template's masters/layouts/themes/fonts/colors/chrome are preserved;
+   no source-template style leaked in adapt; target sample slides were removed;
+4. capacity-ladder floors were respected; overflow/font/image/chart findings were
+   addressed or honestly reported;
+5. the rendered PDF matches the slide count and shows titles/images/charts;
+6. source files, target manifest, layout mapping, consistency scan, evidence map,
+   page deviations, run log and version records are present and linked from
+   `result.json`.

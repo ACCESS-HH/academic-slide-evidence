@@ -56,6 +56,11 @@ GENERATE_INTENT_RE = re.compile(
     r"create|generate|build|make).*(?:PPT|幻灯片|slides?|deck|presentation)",
     re.IGNORECASE,
 )
+ADAPT_INTENT_RE = re.compile(
+    r"(模板|母版|版式|套用|迁移|适配|换模板|改版|template|master\s+layout|layout|"
+    r"adapt|migrate|restyle|reformat|redesign)",
+    re.IGNORECASE,
+)
 
 
 def now_iso() -> str:
