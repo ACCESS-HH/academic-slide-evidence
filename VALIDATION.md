@@ -1,7 +1,7 @@
-# Local validation record — v2
+# Local validation record — v2.1
 
 This records what was actually run in the authoring environment for
-`academic-slide-evidence` v2. It uses **public demo material and synthetic
+`academic-slide-evidence` v2.1. It uses **public demo material and synthetic
 fixtures**. The official three fixed cases, whiteboard and A/B scores were not
 available; no official score is claimed here.
 
@@ -20,8 +20,6 @@ available; no official score is claimed here.
 - **Synthetic**: case/outline/evidence/ops fixtures created for generation,
   target-template adaptation, chart data binding and two local-edit routes. These
   are not official cases.
-- The chart example in `examples/` is derived from the same clearly-labelled
-  synthetic chart fixture.
 
 ## Final results (v2 scripts, fresh PDFs)
 
@@ -71,9 +69,9 @@ duration and a rough notes-based talk-time estimate). For the synthetic fixtures
 the speaker notes are short cues, so the estimates are below the target duration
 (e.g. 2.09 min of notes for the 10-min generation fixture). The audit is
 informational (stored and shown), not a fabricated claim that the talk fits the
-budget. `SKILL.md` now tells the agent to budget notes by target duration; real
-case notes should be authored to fit. No `within_time_budget=true` value was
-forged.
+budget. `SKILL.md` and `references/outline-schema.md` now tell the agent to budget
+notes by `D/N` minutes per slide (2–4 sentences is only a minimum cue); real case
+notes should be authored to fit. No `within_time_budget=true` value was forged.
 
 ## Before/after: v1 final engine vs v2 on the same input
 
@@ -109,13 +107,32 @@ and inspected. The review found and corrected:
 - caption boxes estimated from raw character counts (now use the same
   word/CJK-aware line estimation);
 - route misclassification of target-template + same-design starting deck (now
-  uses master/layout/theme digests; local-edit route preserves untouched slides);
+  uses master/layout/theme digests plus separate migration/local-edit signals:
+  same-design migration stays adapt, local changes become edit and preserve
+  untouched slides);
 - effective floors forcing dense templates upward (floors are
   `min(default, template base)`; template bases and requested/effective values
   are recorded);
 - native charts/table data previously only checked for placement; v2 reads back
   the stored chart/table data, checks citations for visual values and warnings
   for missing captions/source metadata.
+
+## v2.1 resubmission fixes (bundle/compliance)
+
+- The v2 submission (45 output files / 42 Skill files) and the sibling 710 v2
+  submission both returned `evaluation_error` from the external Harbor verifier;
+  their ARM bundles reported **103 entries**, while the scored 710 v1 bundle had
+  **95 entries**. The exact verifier cause is not visible to the author, but
+  103 > 100 is the concrete common difference in the bundle metadata.
+- v2.1 removes the non-required `CHANGELOG.md` and the three synthetic chart
+  example files, returning the package to **38 Skill files / 41 output files**
+  and expecting an ARM bundle of about **95 entries**. No engine capability or
+  validation fixture was removed; chart/table data binding and tests remain in
+  `scripts/` and this validation record.
+- v2.1 also ports the corrected migration/local route signals and the `D/N`
+  speak-note budget guidance from the 710 v2 work, and removes previous-score
+  claims from the submission documents. These changes do not claim a new
+  official score.
 
 ## What was not validated
 

@@ -90,7 +90,14 @@ materials, builds a target capability manifest, and writes:
 ## Route classification
 
 The classifier uses presentation presence/roles, template design relation and
-wording. It records `edit_intent`, `generate_intent` and `adapt_intent` as hints.
+wording. It records `edit_intent`, `generate_intent` and `adapt_intent` as broad
+hints, plus two more precise route signals:
+
+- `migration_intent`: `adapt`, `migrate`, `reformat`, `restyle`, `redesign`,
+  `rebuild`, `convert`, `apply template`, `迁移`, `适配`, `套用`, `重建`, `改版`;
+- `local_edit_intent`: `local edit`, `retitle`, `replace`, `leave ... untouched`,
+  `add/remove slide`, `add chart`, `局部修改`, `只改`, `替换`, `插入`, `删除`, etc.
+
 For target template + starting deck it compares canonical master/layout/theme
 digests and records `template_relation` (`same_file`, `same_design`,
 `different_design`, `unknown`).
@@ -99,17 +106,20 @@ digests and records `template_relation` (`same_file`, `same_design`,
 |---|---|---|
 | Target template + material, no starting deck | **generate** | Author an outline, build into the target template. |
 | Target template + starting deck with a different master/layout/theme | **adapt** | Extract/edit the source outline and rebuild inside the target template. |
-| Target template + starting deck already using that design, or the same file, with local-edit wording or no explicit migration intent | **edit** | Use `edit_deck.py`; preserve untouched slides; target template remains an audit reference. |
+| Target template + starting deck with the same design, but explicit migration wording | **adapt** | Follow the migration instruction; rebuild into the target template. |
+| Target template + starting deck already using that design, or the same file, with local-edit wording | **edit** | Use `edit_deck.py`; preserve untouched slides; target template remains an audit reference. |
 | Starting deck only, no target template, local-edit wording | **edit** | Use `edit_deck.py`; preserve untouched slides. |
 | Ambiguous | read `task.md` and decide | Record the decision in the outline. |
 
 `case-parsed.json` includes `route_evidence.presentation_files`, `.templates`,
 `.starting_decks`, `.ambiguous_presentations`, `.same_template_starting_file`,
-`.template_relation`, intent flags, instruction sources and a note. These are
-evidence for the decision, not a substitute for reading the instruction. A target
-template plus a **different-design** starting deck is the adaptation route; do
-not preserve the source template there. If the starting deck already uses the
-target design, preserve untouched slides via the edit route.
+`.template_relation`, `.migration_intent_keywords`, `.local_edit_intent_keywords`,
+`.migration_terms`, `.local_edit_terms`, intent flags, instruction sources and a
+note. These are evidence for the decision, not a substitute for reading the
+instruction. A target template plus a **different-design** starting deck is the
+adaptation route; do not preserve the source template there. A same-design target
+is an edit reference only when the task asks for local changes; explicit
+adapt/migrate wording still means rebuild.
 
 ## Constraint handling
 
@@ -215,7 +225,7 @@ important figure. Native charts are extracted as values, not screenshots.
   building; the target's masters/layouts/themes and sample chrome (footer, date,
   slide number placeholders actually used on sample slides) remain the style
   source.
-- A slide-bearing deck without a target template, or with a same-design target template, is an edit source. Its untouched slides are preserved only by `edit_deck.py`; with a different-design target, it is adapt content.
+- A slide-bearing deck without a target template, or with a same-design target template under local-edit wording, is an edit source. Its untouched slides are preserved only by `edit_deck.py`; with a different-design target, or explicit migration wording, it is adapt content.
 - A target template may have latent footer/slide-number placeholders that its
   sample slides do not use. The manifest reports both layout availability and
   sample-slide usage. The builder replays chrome only when sample slides use it;

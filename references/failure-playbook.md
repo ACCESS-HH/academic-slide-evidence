@@ -90,7 +90,7 @@ Do not fill with invented data, fake logos, decorative generated charts, or gene
 ## Adapt-route problems
 
 ### Source content extracted, but target template ignored
-- Re-read the route and `case-parsed.json` `template_relation`. A target template plus a starting deck with a **different** design is **adapt**; a target already using the same design plus local-edit wording is **edit**.
+- Re-read the route and `case-parsed.json` `route_evidence` (`template_relation`, `migration_terms`, `local_edit_terms`). A target template plus a starting deck with a **different** design is **adapt**; a same-design target plus explicit migration wording is also **adapt**; a same-design target plus local-edit wording is **edit**.
 - Do not run `edit_deck.py` on a different-design source when a target template is present; use `build_deck.py --template <target>` with an outline derived from `outline_from_deck.json`.
 - Check `template_inheritance` in `consistency_scan.json`/`result.json`: target layouts/masters/themes must be preserved and all final slides must use target layouts. If source layouts leaked, rebuild from the target.
 
@@ -153,8 +153,9 @@ Fill evidence for every final slide, including untouched ones. Use the source pa
 Do not edit master/layout/theme XML manually. Use `build_deck.py`/`edit_deck.py`. If the verifier reports a hard preservation failure, report it and do not claim template compliance. `edit_deck.py`'s raw merge should preserve untouched parts; if it fell back to a plain python-pptx save, read `edit_report.warnings` and report the loss.
 
 ### Target template + starting deck: edit or adapt?
-- If `intake` reports `template_relation: same_design` (or `same_file`) and the wording asks for local changes, use `edit_deck.py`; the target template remains the final audit reference and untouched slides stay byte-identical.
-- If the target design differs, use adapt (`build_deck.py --template target`). Do not rebuild a same-design template just because it is supplied.
+- If `intake` reports `template_relation: same_design` (or `same_file`) and the wording asks for local changes (`retitle/replace/leave untouched/add chart`), use `edit_deck.py`; the target template remains the final audit reference and untouched slides stay byte-identical.
+- If the target design differs, use adapt (`build_deck.py --template target`). If the task explicitly says adapt/migrate/reformat/rebuild, use adapt even when the designs match; do not downgrade a migration instruction to a local edit.
+- Check `route_evidence.migration_terms` and `.local_edit_terms`; the broad `edit_intent`/`adapt_intent` flags overlap by design (adapt/reformat are in both), so use the precise terms and the actual task wording.
 - A target `template_manifest` is produced for the target audit in either case. If a same-design target edit yields missing template fields, ensure `case-parsed.json` records the template and that finalize can resolve it from `route_evidence.templates`.
 
 ### Version diff needed

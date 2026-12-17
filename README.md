@@ -6,7 +6,7 @@
 - Skill entry: [`SKILL.md`](SKILL.md)
 - Public repository: https://github.com/ACCESS-HH/academic-slide-evidence
 - License: MIT
-- Version: **v2** (2026-12-17), optimized after the first scored submission. See [`CHANGELOG.md`](CHANGELOG.md).
+- Version: **v2.1** (2026-12-17), a corrected optimization of the first scored submission. The earlier v2 bundle (45 outputs) failed the external evaluator with `evaluation_error`; v2.1 keeps the improved engine while returning the bundle to the previously scored footprint (41 outputs, 38 Skill files) and removes non-required extras.
 
 The skill turns real research material or an existing deck into an **editable** academic `.pptx` that follows the supplied master/layout template, keeps per-slide evidence and speaker notes, builds native tables and charts from real data, audits the rendered result, and returns a contract-complete `result.json`. It is designed for the three things academic presenters actually do repeatedly: **making a deck, migrating a deck to a target template, and making a local revision without breaking the rest.**
 
@@ -23,7 +23,7 @@ The initial (v1) submission already had evidence maps, native tables, image cont
 | Native charts absent | Native column/bar/line/pie/doughnut/area charts from real categories/series; `add_slide` on the edit route now accepts charts too. |
 | Chart/table data only at placement level | `verify_deck.py` compares actual stored table rows and chart categories/series to the outline, includes chart values in numeric-support checks, and checks source provenance for each visual. Captions and `source_loc` are warned when missing/unrendered. |
 | Layout overflow / title/table/caption issues | Word/CJK-aware fit ladder with bullet indentation, template-aware effective floors, caption height estimation, minimum table column widths and dense-chart data-label suppression. |
-| Target+starting always treated as edit (or always adapt) | Route fidelity: master/layout/theme digest comparison distinguishes different-design adapt from same-design local edit; same file => edit. |
+| Target+starting always treated as edit (or always adapt) | Route fidelity: master/layout/theme digest comparison plus separate migration (`adapt/migrate/reformat`) and local-edit (`retitle/replace/leave untouched/add chart`) signals: different design => adapt; same design + migration => adapt; same design + local edit => edit; same file => edit. |
 | Structural weak spots in verification | Independent ticket/PDF audit now also checks table/chart data, captions, effective floors, wrapped PDF titles, talk-time estimate and source coverage; target-template preservation is checked for same-design local edits. |
 | Narrative/constraint/source coverage gaps | Derived narrative fallback, `constraint_audit` (audience/duration/talk-time estimate), `source_coverage`, and complete source/deck version records. |
 
@@ -55,10 +55,11 @@ Read the actual `task.md` and `case_brief.md`; confirm the route (the intake hin
 |---|---|
 | target template + material, no starting deck | **generate** |
 | target template + starting deck with a different master/layout/theme | **adapt** (rebuild into target) |
-| target template + starting deck already using that design, or the same file, with local-edit wording (or no explicit migration intent) | **edit** (preserve untouched slides) |
+| target template + starting deck with the same design, but explicit adapt/migrate/reformat/rebuild/适配/迁移 wording | **adapt** (follow the migration instruction; rebuild into target) |
+| target template + starting deck already using that design, or the same file, with local-edit wording | **edit** (preserve untouched slides) |
 | starting deck only, local-edit/rewrite wording | **edit** |
 
-`case-parsed.json` records `route_evidence.template_relation` (`same_file`, `same_design`, `different_design`).
+`case-parsed.json` records `route_evidence.template_relation` (`same_file`, `same_design`, `different_design`), plus separate migration and local-edit terms. A same-design target is an edit reference only when the task asks for local changes; explicit migration wording still means rebuild.
 
 ### 2A. Generate
 
@@ -179,10 +180,10 @@ The distinctive contribution is the combination of real target-template executio
 - `SKILL.md` — runtime instructions and route/quality rules
 - `scripts/` — 16 deterministic scripts (intake, template analysis, extraction, build/edit, render/verify/audit, finalize, result check, selftest)
 - `references/` — 9 focused references (workflow, input/route, outline schema, edit ops, evidence/numbers, template/render, result contract, failure recovery, quick prompt)
-- `examples/` — synthetic generation, edit, chart and illustrative-result fixtures
-- `CHANGELOG.md`, `README.md`, `SUBMISSION.md`, `VALIDATION.md`, `LICENSE`, `requirements.txt`, `GITHUB_URL.txt`
+- `examples/` — synthetic generation, edit and illustrative-result fixtures
+- `README.md`, `SUBMISSION.md`, `VALIDATION.md`, `LICENSE`, `requirements.txt`, `GITHUB_URL.txt`
 
-Text-only package: no pre-baked decks, no binary test outputs, no credentials.
+Text-only package: no pre-baked decks, no binary test outputs, no credentials. The Skill has 38 files and the submitted output root 41 files. This keeps the ARM bundle at the previously scored small-package range (bundle entries 95, versus 103 for the failed 45-file v2 bundle; the scored 6ad v1 package was smaller still).
 
 ## Known limits
 

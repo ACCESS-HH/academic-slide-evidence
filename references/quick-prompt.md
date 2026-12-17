@@ -15,9 +15,12 @@ final artifacts go under /app/output. The skill root is /skills/weekly-skill.
    - target template + material, no starting deck -> generate;
    - target template + starting deck with a DIFFERENT master/layout/theme ->
      adapt (migrate content into the target; do not preserve the source template);
+   - target template + starting deck with the same design, but explicit
+     adapt/migrate/reformat/rebuild/迁移/适配 wording -> adapt (follow the
+     migration instruction; do not downgrade to edit);
    - target template + starting deck already using the same design, or the same
-     file, with local-edit wording (or no migration intent) -> edit (first-class
-     edit_deck; preserve untouched slides);
+     file, with local-edit wording (retitle/replace/leave untouched/add chart) ->
+     edit (first-class edit_deck; preserve untouched slides);
    - starting deck only + local edits -> edit.
    Note the template_relation, case target_slides/time/audience, and the
    output_contract.
@@ -43,8 +46,9 @@ final artifacts go under /app/output. The skill root is /skills/weekly-skill.
    source values; captions and source_loc are required. For unsupported native
    chart types, preserve a source image or record the limitation. Do not use
    picture-placeholder layouts unless you visually confirm the renderer does not
-   show a prompt. Speaker notes should fit the fixed duration; `constraint_audit`
-   reports a rough notes estimate.
+   show a prompt. Speaker notes should fit the fixed duration: budget roughly
+   `duration_min / content_slides` minutes per slide (2–4 sentences is only a
+   minimum cue); `constraint_audit` reports a rough notes estimate.
 
 4. Render a real preview with the runtime office tool; register it with
    render_preview.py. If no renderer exists, keep an honest partial result.

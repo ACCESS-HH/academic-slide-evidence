@@ -43,7 +43,7 @@ starting deck is not allowed to override that target style.
 2. **The target template is binding.** Final slides must use the target template's real masters, layouts and theme. Keep target masters/layouts/themes intact; do not rebuild the visual style from scratch or preserve the starting deck's template when a target template with a different design is provided. If the starting deck already uses the target design and the task is local editing, use the edit route and preserve untouched slides.
 3. **Theme inheritance.** Use layout placeholders and theme fonts/colors. Do not write run-level font names or RGB colors. The builder only writes sizes through the readability ladder; `check_deck.py` flags other overrides.
 4. **Evidence is factual.** Every slide needs at least one evidence item with `locator`, `page` when available, a verbatim `quote` and `supports`. Quotes are checked against the source. Numbers on visible slides—including table cells and chart values—must occur in the cited evidence/page, a case constraint, or the source material.
-5. **Speaker notes for every slide**, substantive rather than a copy of the visible bullets, and mentioning evidence locators where useful. Notes should fit the fixed audience/time; for a target duration `D` and `N` content slides, aim for roughly `D/N` minutes of talk per slide. `constraint_audit` reports a rough notes-based estimate (notes may be cues rather than a full script); if it is far under the budget, add substantive notes rather than padding the slide text.
+5. **Speaker notes for every slide**, substantive rather than a copy of the visible bullets, and mentioning evidence locators where useful. Notes should fit the fixed audience/time; for a target duration `D` and `N` content slides, aim for roughly `D/N` minutes of talk per slide (2–4 sentences is only a minimum cue, not the target). `constraint_audit` reports a rough notes-based estimate (notes may be cues rather than a full script); if it is far under the budget, add substantive notes rather than padding the slide text.
 6. **Do not invent visuals or data.** Use original figures, source tables and native charts built from real values. A chart's categories/series and a table's rows must match the outline and be traceable to the source/evidence; captions and `source_loc` are required. If a source visual cannot be extracted or its chart type is unsupported, preserve the source image or state the limitation—never draw a fake curve, invent values or show a placeholder screenshot.
 7. **Respect the manifest's effective readability floors.** The analyzer computes `effective = min(default, template base)` per category (default title 20pt, body 14pt, caption 10pt) so a dense template is never forced *up*. The builder shrinks the template's type ladder only down to that floor and records every override. It never silently trims evidence text. If a page still overflows, split it or cut content with a recorded decision.
 8. **Case constraints win.** The case's `target_slides`/`max_slides` are binding over outline hints. An extraction skeleton may have fewer slides than the case target; add real, sourced pages—never filler. Treat the fixed audience and duration as quality constraints; `constraint_audit` reports the slide count and a rough talk-time estimate.
@@ -75,17 +75,22 @@ role mapping, floors, theme fonts, chrome and anomalies; the full manifest is
 still written for scripts), `case-parsed.json`, `materials_index.json`,
 `template_map.json`, `template_manifest.json`, a `result.json` skeleton, and for
 a starting deck an `outline_from_deck.json` and `source_deck_content.json`
-(plus `source_assets/`). Read the brief + compact facts, the actual task wording
-and the relevant materials.
+(plus `source_assets/`). `case-parsed.json` records `route_evidence` with
+`template_relation`, migration terms and local-edit terms. Read the brief +
+compact facts, the actual task wording and the relevant materials.
 
-Confirm the route from the files and wording (intake records its decision and
-`template_relation`; this is a hint, not a verdict):
+Confirm the route from the files and wording. `intake` records
+`template_relation` (`same_design` / `different_design` / `same_file`) and
+separate **migration** signals (`adapt`, `migrate`, `reformat`, `适配`, `迁移`,
+`重建`) and **local-edit** signals (`retitle`, `replace`, `leave ... untouched`,
+`add chart`, `局部修改`). The hint is evidence, not a verdict.
 
 | Inputs | Route | What to do |
 |---|---|---|
 | target template + paper/material, no starting deck | **generate** | Author `/app/work/outline.json`, then build into the target template. |
 | target template + starting deck with a different master/layout/theme | **adapt** | Read `outline_from_deck.json` and `source_deck_content.json`; edit the outline to the final content/evidence/order/narrative; rebuild into the target template with `build_deck.py`. Do not use `edit_deck.py` to preserve the source template. |
-| target template + starting deck already using that template's design (or the same file), with local-edit wording or no explicit migration intent | **edit** | Use `edit_deck.py` with `/app/work/ops.json`; preserve untouched slides byte-for-byte. If a target template is present, it remains the preservation reference. Do **not** rebuild the whole deck just because a template file is also supplied. |
+| target template + starting deck with the same design, but explicit adapt/migrate/reformat/rebuild/适配/迁移 wording | **adapt** | Follow the explicit migration instruction and rebuild into the target. Do not treat a same-design target as a reason to edit. |
+| target template + starting deck already using that template's design (or the same file), with local-edit wording (retitle/replace/leave untouched/add chart/局部修改) | **edit** | Use `edit_deck.py` with `/app/work/ops.json`; preserve untouched slides byte-for-byte. If a target template is present, it remains the preservation reference. Do **not** rebuild the whole deck just because a template file is also supplied. |
 | starting deck only, no target template, local-edit/rewrite wording | **edit** | Same local-edit route; preserve the starting master/layout/theme and all untouched slides. |
 
 If route or slide count is ambiguous, read `task.md`, decide, and record the
@@ -167,10 +172,11 @@ python /skills/weekly-skill/scripts/edit_deck.py \
   --workdir /app/work
 ```
 
-When both a target template and a same-design starting deck are supplied, use
-`edit_deck.py` on the starting deck (not `build_deck.py`); the target template
-remains the audit reference for template preservation. When the target has a
-different master/layout/theme, use the adapt route instead.
+When both a target template and a same-design starting deck are supplied, use the
+local edit route only when the task asks for local changes (`retitle/replace/leave
+untouched/add chart`); the target template remains the audit reference. If the
+task explicitly says adapt/migrate/reformat/rebuild, use the adapt route even when
+the designs match. When the target has a different master/layout/theme, use adapt.
 
 `edit_deck.py` restores untouched original parts byte-for-byte after python-pptx
 writes the package. Do not use this route to simulate template adaptation.
@@ -299,9 +305,11 @@ consistency. Do not finish while it has hard errors.
   a different target template is supplied. A compact `template_brief.md` gives the
   planning facts without forcing the agent to read the full manifest.
 - **Route fidelity.** Different-design target + starting deck => adapt/rebuild.
-  Same-design target (or same file) + local-edit wording => first-class edit with
-  byte-preserved untouched slides. The intake records `template_relation`; the
-  final audit also checks target-template preservation when one is supplied.
+  Same-design target + explicit migration wording => adapt; same-design target
+  (or same file) + local-edit wording => first-class edit with byte-preserved
+  untouched slides. The intake records `template_relation`, migration terms and
+  local-edit terms; the final audit also checks target-template preservation when
+  one is supplied.
 - **Content-preserving ladder.** Images use contain; text is shrunk only within
   the template's type ladder down to effective readability floors. Floors are
   `min(default, template base)` so dense templates are not forced upward; overflowing
@@ -354,7 +362,7 @@ intake.py -> author outline.json -> build_deck.py -> [office convert] -> render_
 -> finalize_result.py (auto-runs verify + check_deck) -> check_result.py
 ```
 
-Adaptation (different-design target template):
+Adaptation (different-design target template, or same-design target with explicit migration wording):
 
 ```text
 intake.py -> edit outline_from_deck.json (target slide count + evidence + narrative)

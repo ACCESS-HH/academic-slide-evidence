@@ -7,6 +7,9 @@
 > same master/layout/theme design (or is the same file); it remains the final
 > preservation reference. If the target design is different, use the **adapt**
 > route instead: edit `outline_from_deck.json` and rebuild with `build_deck.py`.
+> If the task explicitly says adapt/migrate/reformat/rebuild even though the
+> designs match, follow the migration instruction (adapt), not this local-edit
+> route.
 
 The goal is surgical editing: change only the requested slides and prove that the
 untouched slides, masters, layouts, themes, and their relationships stayed

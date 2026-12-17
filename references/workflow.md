@@ -13,7 +13,8 @@ filenames.
 |---|---|---|
 | Target template + paper/material (no starting deck), or an explicit "generate inside this template" instruction | **generate** | Author `/app/work/outline.json`, then `build_deck.py` with the target template/manifest. |
 | Target template + slide-bearing starting deck with a **different** master/layout/theme, with "adapt / migrate / reformat / 迁移 / 适配" wording | **adapt** | Read `template_brief.md`, `outline_from_deck.json` and `source_deck_content.json`; edit the outline to the final content/evidence/order/narrative; build into the **target** template. |
-| Target template + starting deck already using that template's design (or the same file), with local-edit wording or no explicit migration intent | **edit** | Use `edit_deck.py` with `ops.json`; preserve untouched slides. The target template remains the preservation reference for the final audit. |
+| Target template + starting deck with the **same** design, but the task explicitly says "adapt / migrate / reformat / rebuild / 迁移 / 适配 / 重建" | **adapt** | Follow the migration instruction; rebuild into the target template. Do not downgrade it to an edit merely because the designs match. |
+| Target template + starting deck already using that template's design (or the same file), with local-edit wording (`retitle / replace / leave ... untouched / add chart / 局部修改`) | **edit** | Use `edit_deck.py` with `ops.json`; preserve untouched slides. The target template remains the preservation reference for the final audit. |
 | Slide-bearing starting deck with no target template and local-edit wording | **edit** | Use `edit_deck.py` with `ops.json`; preserve untouched slides. |
 
 A target template may contain sample slides; those are removed before building
@@ -138,9 +139,11 @@ python /skills/weekly-skill/scripts/edit_deck.py \
    from the case; then verified instruction hints; then outline hints. Extraction
    skeletons carry the source count and must not override a case target.
 2. **Target template vs source deck**: the target's masters/layouts/themes are
-   the output style when its design differs. Never preserve source masters in
+   the output style when its design differs; never preserve source masters in
    the adapt route. If target and source share the same design (or are the same
-   file), the edit route is the preservation-preserving choice.
+   file), local-edit wording makes the edit route the preservation-preserving
+   choice; explicit migration wording still means adapt/rebuild. Check
+   `route_evidence.template_relation`, `migration_terms` and `local_edit_terms`.
 3. **Template manifest/brief**: use the compact `template_brief.md` and
    `role_preferred_safe` for default layout choices; `role_mapping` lists
    picture-placeholder layouts for reference. Effective floors are

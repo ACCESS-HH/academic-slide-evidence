@@ -153,6 +153,13 @@ def scan_text_constraints(text: str) -> dict[str, Any]:
     found["edit_intent"] = bool(C.EDIT_INTENT_RE.search(t))
     found["generate_intent"] = bool(C.GENERATE_INTENT_RE.search(t))
     found["adapt_intent"] = bool(C.ADAPT_INTENT_RE.search(t))
+    # More precise route signals: a migration verb means rebuild into the target
+    # even when the target shares the source design; a local edit verb means
+    # preserve untouched slides.
+    found["migration_intent"] = bool(C.MIGRATION_INTENT_RE.search(t))
+    found["local_edit_intent"] = bool(C.LOCAL_EDIT_INTENT_RE.search(t))
+    found["migration_terms"] = sorted({m.group(0) for m in C.MIGRATION_INTENT_RE.finditer(t)})
+    found["local_edit_terms"] = sorted({m.group(0) for m in C.LOCAL_EDIT_INTENT_RE.finditer(t)})
     return found
 
 
@@ -603,7 +610,7 @@ def build_case_brief(case_id: str, route: str, route_evidence: dict[str, Any],
     L.append("1. Read the actual task.md/case.json wording; confirm route: **generate**, **adapt**, or **edit**.")
     L.append("2. Generate: read `/app/work/template_manifest.json`, author `/app/work/outline.json` using `references/outline-schema.md` and the manifest's role mapping/style ladders.")
     L.append("   Adapt: read `/app/work/outline_from_deck.json` + `/app/work/source_deck_content.json` + `/app/work/template_manifest.json`, edit the outline (roles, evidence, captions, target layouts) and build it into the target template.")
-    L.append("   Edit (local changes; same-design target optional): copy `/app/work/outline_from_deck.json` to `/app/work/final_outline.json`, fill evidence for every final slide, and author `/app/work/ops.json` using `references/edit-operations.md`. With a different-design target, use adapt instead.")
+    L.append("   Edit (local changes; same-design target optional): copy `/app/work/outline_from_deck.json` to `/app/work/final_outline.json`, fill evidence for every final slide, and author `/app/work/ops.json` using `references/edit-operations.md`. With a different-design target, or explicit adapt/migrate/reformat wording even when the designs match, use adapt instead.")
     L.append("3. Build: `python /skills/weekly-skill/scripts/build_deck.py --outline /app/work/outline.json --template <target template> --out /app/output/deck.pptx --workdir /app/work --manifest /app/work/template_manifest.json`.")
     L.append("4. If edit (no target template): `python /skills/weekly-skill/scripts/edit_deck.py --deck <starting.pptx> --ops /app/work/ops.json --out /app/output/deck.pptx ...`.")
     L.append("5. Render the pptx with the container office/pdf tool, run `check_deck.py --template <target> --manifest /app/work/template_manifest.json --pdf <render.pdf>`, fix findings, then run `verify_deck.py` and `finalize_result.py`.")
@@ -690,6 +697,8 @@ def main() -> int:
     templates = deck_info.get("templates") or []
     ambiguous = deck_info.get("ambiguous_presentations") or []
     adapt_intent = bool(keyword_scan.get("adapt_intent"))
+    migration_intent = bool(keyword_scan.get("migration_intent"))
+    local_edit_intent = bool(keyword_scan.get("local_edit_intent"))
     same_file = False
     template_relation = "n/a"
     if templates and starts:
@@ -722,11 +731,26 @@ def main() -> int:
             except Exception:
                 same_design = False
                 template_relation = "unknown"
-            if same_design and (edit_intent or not adapt_intent):
-                route = "edit"
+            if same_design:
+                # An explicit migration/adaptation verb rebuilds into the target
+                # even if the two files happen to share the same design.  Otherwise
+                # local-edit wording (retitle/replace/leave untouched/add chart...)
+                # means preserve untouched slides; with no migration intent, a
+                # same-design target is an edit reference.  The broad
+                # edit/adapt flags remain fallbacks.
+                if migration_intent:
+                    route = "adapt"
+                elif local_edit_intent:
+                    route = "edit"
+                elif edit_intent and not adapt_intent:
+                    route = "edit"
+                elif adapt_intent:
+                    route = "adapt"
+                else:
+                    route = "edit"
             else:
                 route = "adapt"
-    elif starts and edit_intent:
+    elif starts and (local_edit_intent or edit_intent):
         route = "edit"
     elif starts and generate_intent and not edit_intent:
         route = "generate"
@@ -746,15 +770,20 @@ def main() -> int:
         "edit_intent_keywords": edit_intent,
         "generate_intent_keywords": generate_intent,
         "adapt_intent_keywords": adapt_intent,
+        "migration_intent_keywords": migration_intent,
+        "local_edit_intent_keywords": local_edit_intent,
+        "migration_terms": keyword_scan.get("migration_terms") or [],
+        "local_edit_terms": keyword_scan.get("local_edit_terms") or [],
         "same_template_starting_file": same_file,
         "template_relation": template_relation,
         "instruction_sources": [x["source"] for x in all_instruction_docs],
-        "note": "confirm route in task.md; target template + different-design starting deck => adapt (rebuild source content into target masters/layouts); starting deck already using the target masters/layouts/theme (or same file) + local-edit wording => edit; material+template => generate",
+        "note": "confirm route in task.md; different-design target => adapt; same-design target + explicit migration/adapt verb => adapt (rebuild into target); same-design target + local-edit wording (retitle/replace/leave untouched/add chart) => edit (preserve untouched slides); material+template => generate",
     }
     # ---- effective constraints -------------------------------------------
     constraints = dict(explicit_constraints)
     for k, v in keyword_scan.items():
-        if k in ("edit_intent", "generate_intent", "adapt_intent"):
+        if k in ("edit_intent", "generate_intent", "adapt_intent", "migration_intent",
+                 "local_edit_intent", "migration_terms", "local_edit_terms"):
             continue
         if k == "slide_count_exact_hint" and "target_slides" not in constraints:
             constraints["target_slides_hint"] = v
