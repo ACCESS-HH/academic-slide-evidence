@@ -1,113 +1,62 @@
-# 学术 PPT 生成与编辑 — 提交说明（v2）
+# SUBMISSION — academic-slide-evidence v3（ppt-6ad93034）
 
-- 题目：Agentic Science Playground「学术 PPT 生成与编辑」（challenge `ppt-6ad93034`，ARMI:2611.000074v3）
-- 作品名：`academic-slide-evidence`
-- 入口：`SKILL.md`（运行时把技能根安装为 `/skills/weekly-skill`）
-- 公开仓库：https://github.com/ACCESS-HH/academic-slide-evidence
-- 许可：MIT（见 `LICENSE`）
-- 版本：v2.1（2026-12-17）；相较首版重构了真实模板、模板适配、原生图表/数据核验、容量与全册审计，并把提交包收敛回 38 个 Skill 文件 / 41 个输出文件，以规避 v2 的 45 文件提交在外部评估阶段出现的 `evaluation_error`。
+> 入口：[`SKILL.md`](SKILL.md) · 公开仓库：https://github.com/ACCESS-HH/academic-slide-evidence · 版本 **v3.0.0**（2026-12-18） · MIT。
+> 本文所有分数/运行结果均为实际记录；**v3 尚未平台实测，不声称新官方分**；隐藏案例未接触。
 
-> 本提交包只含文本文件。本地验证使用公开演示材料和合成夹具；作者没有取得官方 3 个固定案例/白板，也不声称或编造官方 A/B 分数。本文中的效果数据均可由包内脚本在本地复现，属于作者环境的技术验证；官方效果由平台 Worker 运行并评分。
+## 1. 好任务：它解决什么
 
-## 好任务
+学术演示不是“把论文压成 bullet”。真实工作有三件事反复发生：**从材料/已有 deck 做一版可讲的稿**、**把它迁到指定母版/版式/主题模板**、**只改点名的几页而不破坏其余页/母版**。交付还必须是**可编辑 PPTX + 真实预览 + 逐页证据 + 讲稿**，而不是黑箱图片或无法复核的“看起来像”。
 
-把一篇论文或研究材料做成能讲、能改、能复核的学术汇报，是组会、开题/中期、答辩、项目评审和基金申请中反复出现的工作。难点不只是“把文字放进幻灯片”，而是六件事同时成立：
+本 Skill 把这三条做成一个 result-first 工作流：`run.py prepare` 读契约/材料/模板并立即写 result 骨架；作者写 `outline.json`（或编辑 ops）；`run.py deliver` 构建/编辑、渲染、校验、压缩 result；缺渲染器时用运行时 office 转换后 `finalize`。目标模板是唯一风格源；源事实/图表数值/证据不变；每页有主张、要点、讲稿、证据与可用图表；评分器首先读的 `result.json` 把内容与模板规则全部内嵌。
 
-1. **主线与页序**：从研究问题、方法、结果到限制，每一页承担明确叙事角色；页面数量、受众和时间约束要被尊重；
-2. **可编辑与模板**：在真实的母版、版式、占位符和主题下成稿，页脚/页码等风格不丢，模板不被改写；
-3. **证据与结果正确性**：每页的说法定位到论文图、表、章节或数据；数字、图注、表号、单位、引用与源材料一致；图表/表格数据可追溯到源值，不能编造或按印象取整；
-4. **图表插入**：能重绘的图表要真正建成可编辑图表，不能只放张图；不能取数的图则保留原图并记录限制；
-5. **局部编辑与迭代**：压缩、扩写、换受众/语言、插入图表、增删页时，不能改坏未触碰页、母版和主题，并能说清源稿到终稿改了什么；
-6. **导出与复核**：渲染后的 PDF 不塌版、不裁图、不出现空占位符；源文件、页级金标准、讲稿、证据、逐页 diff、运行日志和版本记录齐全。
+## 2. 好作品：v3 做了什么
 
-通用 Agent 在这些“可检查、可验收”的环节常失手：整段摘要灌页、标题过长/正文溢出、数字取整、图表/图注不匹配、模板字体配色被覆盖、局部编辑顺手改坏其他页、导出后字体或图片异常、迭代后说不清版本。`academic-slide-evidence` 选择其中最可迁移、最可复核的一段：**在真实模板和真实研究材料上，生成/适配/编辑可编辑演示稿，并把页级证据、数字与图表数据、模板继承、局部编辑保留和导出质量做成可运行、可复跑、可审计的流程。**
+- **result-first 紧凑结果**：`slides[]`（标题/主张/要点/备注/证据/图/表/图/验收）、逐页 `template_rule_map`、`font_color_layout_mapping`、六要素 `page_audit`、`requirements`、阻断/咨询分层 `verification`、`edit_log`、`gain`、契约字段顶层镜像；完整调试面在 `result_full.json`。生成稿约 60–171KB（v2.1 为 376KB 且无 slides/rule map）。
+- **单命令 + 精简 SKILL**：执行协议置顶（先写骨架、广度优先、48/700s 自熔断），5 步主流程，典型 3–6 次命令调用；`prepare` 自动产出角色序草稿/逐字证据候选/原图挂载；`auto_outline` 只是草稿，必须作者改写。
+- **内容丰度**：SKILL 明确源文支持时用足 2–4 个 exhibit、内容页 2–4 条逐字证据、结果页用 native table/chart 承载数字、40–600 字三段式讲稿；示例为 8 页、3 原图 + 3 原生表 + 1 原生图、69 条逐字证据、2,649 字中文讲稿（接近本地基础 Agent 的 3/3/1 展示与 83 证据；并具备 result-first/rule map/page audit/gain）。
+- **语言与受众**：中文 task.md 默认中文页面/讲稿（evidence quote 保留英文原文）；英文任务全英文；auto meta 标语言，lint 检测未翻译草稿；受众/时长写进标题信息与约束审计。
+- **模板/格式与编辑**：真实 `add_slide(target_layout)` 继承；逐页 rule map 与字体/颜色/版式映射；容量阶梯/字号 floor、图片 contain、表/图数据绑定、全册模板/字体/几何/PDF 审计、footer/date/slide-number chrome；adapt 保留源事实/图表/备注/证据并记录 page deviations；edit 未改页/母版字节保留，`edit_log` 列 preserved/edited/created/parts/ops/versions/diff。
+- **校验与增益**：`verify_deck`/`check_deck`/`finalize_result`/`compact_result`/`check_result_v3` 自动跑；`gain` 用同模板/同 builder/同渲染器的段落搬运基线对比页数约束、主张式标题、证据页、备注、视觉、溢出；明确不是平台 base Agent 对照。
+- **可复现/边界**：脚本纯 Python + python-pptx/lxml/Pillow/pypdf；缺渲染器诚实 partial；不造数据/假曲线/占位图；不声称隐藏案例或官方分。
 
-## 好作品
+## 3. 好效果：真实证据
 
-### 怎么用
+**本地验证（2026-12-18，实际运行；非平台评分）**
 
-运行时由平台安装到 `/skills/weekly-skill`，输入为 `/input/case.json` 和实际材料。最小流程：
+| 场景 | 结果 | 关键指标 |
+|---|---|---|
+| generation 8 页中文丰富稿 | **complete，0 warnings** | 8/8 六要素 pass；verification pass；69 证据；2,649 字讲稿；3 原图/3 表/1 图；result 170,732 B；PDF 8 页；gain 8 vs 基线 18 |
+| adapt 3 页源 deck→目标模板 | **complete，0 warnings** | 3/3 audit pass；7 证据；模板继承/保留通过；page deviations 记录；result 68,795 B；gain 3 vs 18 |
+| edit 4 页定点改页+图表 | **complete，0 warnings** | 4/4 audit pass；preserved [1,3]/edited [2]/created [4]；母版/主题保留；result 76,744 B；gain 4 vs 18 |
 
-```bash
-python /skills/weekly-skill/scripts/intake.py \
-  --input /input/case.json --workdir /app/work --output-dir /app/output
-```
+**本地基础 Agent 对照（自测，不是平台 A/B）**：无本 Skill 的基础 Agent 稿 8 页、3 图/3 表/1 图、83 证据、29,151 字讲稿；v3 示例展示数相同、69 证据、2,649 字讲稿，并额外有 result-first `slides[]`/rule map/page audit/gain。正式 base-vs-skill 对照与得分由平台运行和评审裁定；本包不把本地对照当官方增益。
 
-`intake.py` 会解析 case、文件角色、约束、材料、模板和起始稿；写出 `case_brief.md`、紧凑 `template_brief.md`、`template_manifest.json`、`materials_index.json`、`case-parsed.json`，并在有起始稿时写出 `outline_from_deck.json`、`source_deck_content.json` 与提取资产。
+**平台历史（实际，见 worklog）**：v1 `166720` 67.67；v2 `167455` 63.67；v2.1 `167799` 72.0。v2/v2.1 期间遇到 Harbor standalone verifier HTTP 402 平台故障，平台运维确认非包体问题并统一重评；v2.1 已获 72.0。v3 尚未平台实测；不保证涨分。
 
-路由由输入与措辞共同决定，`intake` 记录 `template_relation`（`same_file` / `same_design` / `different_design`），但以 `task.md` 为准：
+## 4. 量规映射
 
-- **generate**：目标模板 + 材料，无起始稿。写 `/app/work/outline.json`，用 `build_deck.py --template <target> --manifest ...` 在目标模板中成稿。
-- **adapt**：目标模板 + **不同设计**的起始稿；或同设计目标模板但题面明确要求“适配/迁移/重排/重建”。读 `outline_from_deck.json` / `source_deck_content.json`，把源稿内容（文本、图、表、原生图表数据、备注、`[evidence]`）编辑成最终页序和证据，再用 `build_deck.py` 重建到目标模板；不保留源模板风格。
-- **edit**：局部编辑。目标模板与起始稿**同一设计或同一文件**且要求局部修改（retitle/replace/leave untouched/add chart/局部修改），或没有目标模板的局部改写。用 `inspect_deck.py` / `outline_from_deck.json` 得到最终页级计划，写 `ops.json`，用 `edit_deck.py` 施加操作；未触碰的 slides/母版/版式/主题/备注按原始 ZIP 字节恢复。
-- 三条路线之后都用运行环境 office 工具真实渲染 PDF，最后交给 `finalize_result.py`；它会自动重跑验证、全册审计、PDF 审计、契约映射和产物写出，`check_result.py` 做最终契约复核。`check_deck.py` / `verify_deck.py` 也可单独提前跑。
-
-最小示例见 `examples/README.md`，含合成输入、调用方式、示意结果和局部编辑示例（均明确标注为合成，不冒充正式案例）。原生图表/表格的数据绑定能力由脚本与验证记录覆盖，不另附夹具。
-
-### 关键能力与设计
-
-1. **真实目标模板能力链**：`analyze_template.py` 读取母版、版式、占位符几何/类型、主题字体与配色、master/layout 字号阶梯、页脚/日期/页码占位符、样例页使用情况、字体与版式异常，输出 `template_manifest.json` 和安全角色映射；`template_brief.md` 提供 Agent 够用的紧凑摘要，避免为了选版式吞下整份大 JSON。`build_deck.py` 移除目标样例页、保留母版/版式/主题、使用真实占位符，并捕获/回放目标样例页的 footer/date/slide-number chrome（同步页码缓存）。`check_deck.py` 独立读回 PPTX/PDF，核对模板部件、版式使用、主题/字体/颜色覆盖、页脚页码、标题位置、空占位符和页面渲染。
-2. **内容保持型容量阶梯**：标题/正文/说明使用词与 CJK 感知的换行估算（含项目符号缩进），超限时沿模板字号阶梯缩小，但不低于有效下限；下限是 `min(默认值, 模板自身基准字号)`，不会为了套默认值而把密排模板强行放大。仍放不下时标记 `needs_split`，不静默删证据。标题最多两行、表头列宽有最小值、图注按真实换行估高、密集多系列图表自动关闭重叠数据标签并记录适配。
-3. **原生图表与数据绑定**：支持 column/bar/line/pie/doughnut/area，按真实 categories/series 数据建立原生可编辑图表；`add_slide` 的局部编辑也支持 charts。`verify_deck.py` 读回实际存储的表格单元格和图表 categories/series，与 outline 逐项比较；图表数值进入数字支持检查，按图/表核对来源引用；caption 与 `source_loc` 缺失或未渲染会告警。图/表不可取数或图表类型不支持时要求保留源图或记录限制，不能造数。
-4. **证据、数字与图注**：每页至少一条 `{locator, page, quote, supports}`；`verify_deck.py` 在真实解析文本中检查逐字引文、页码、数字 token、图/表数据、caption、图片几何、讲稿覆盖与页面标题。数值需要能在被引证据/页、case 约束或源材料中找到；找不到就给出警告，要求在证据、数值或删除上修正。`source_coverage` 汇总证据覆盖，`narrative_summary` 在 outline 只有 slides 时从页级 claim 派生并显式标记 `derived_from_slides`，不留下空字段；`constraint_audit` 报告受众、页数、时长与基于讲稿的讲话时间估算；讲稿指导按 `D/N` 分钟/页预算（2–4 句只是最低 cue，不是固定时长演讲的目标）。
-5. **局部编辑可证明**：`edit_deck.py` 在 python-pptx 保存后把原始 ZIP 中未触碰的 slide/关系/备注/母版/版式/主题逐字节恢复；`edit_report.json` 记录期望与实际，`page_diff.json` 记录源稿到终稿的逐页差异，`version_records` 记录 source v1 + edited v2；`verify_deck.py` 与 `check_deck.py` 独立验证保留。若同时提供同一设计的目标模板，最终审计以目标模板为保留参照；若目标模板不同设计，则走 adapt，避免把源模板当目标。
-6. **局部内容编辑**：`replace_text` / `set_title` / `append_bullets` / `find_replace` / `set_notes` 支持压缩、扩写、换受众/语言、改备注；`add_slide` 支持原生表格、图片和图表；`delete_slide`/`move_slide`/`duplicate_slide` 改变页序。op 按顺序施加，失败可读，不改未指定对象；术语、数字和引用在最终验证中仍会被检查。
-7. **导出与全册审计**：`check_deck.py` 读回最终 PPTX 和真实 PDF，报告 `OVERFLOW_EST`、`FONT_SIZE_FLOOR`、字体/颜色/项目符号覆盖、图片变形、表格字体、模板/主题/版式差异、标题位置、页脚页码、PDF 页数/标题/图片/空占位符提示等，带修复提示。标题不会再被重复计为正文溢出；PDF 标题匹配可处理正常换行。
-8. **结构化结果与完整契约**：`finalize_result.py` 把 case 的每个 `output_contract` 字段逐一映射到 `result.json` 顶层和 `output_contract` 嵌套结构；没有值就 null 并写 `null_reasons`。结果包含 `status`、`route`、`case_id`、页级证据、讲稿、叙事、来源、不确定性、变更、版本、模板清单、布局映射、模板继承、全册/字体/图片审计、页面偏差、约束审计、来源覆盖与 artifacts；预览/PDF 必须来自真实渲染，缺渲染器时如实 `partial`。
-9. **可复核产物链**：`deck.pptx`、真实 PDF、`render-report.json`、`verification.json`、`consistency_scan.json`、`template_manifest.json`、`layout_mapping.json`、`evidence_map.json`、`speaker_notes.md`、`page_gold_standard.json`、`page_diff.json`、`version_diff.json`、`change_log.json`、`run.log`、版本化 deck、assembly/edit 报告、提取的源内容等。
-
-### 输入/输出、适用条件
-
-- 输入：`/input/case.json` + 实际论文/材料 + 可选目标模板 + 可选起始稿；工作目录 `/app/work`，输出 `/app/output`。
-- 适用：指定模板的学术汇报生成；既有演示稿迁入目标模板；以指令压缩/扩写/换受众/换语言/加表加图的局部编辑；需要证据、数字、图表数据、图注和导出质量复核的评审/答辩/组会场景。
-- 不适用：论文精读/文献综述、科学发现、数据分析建模、复杂科学绘图算法、PPT 软件开发；不替代作者对科学结论的判断。
-- 已知边界：原生图表仅覆盖常见类别图，复杂/不支持类型保留源图并报告；图片仅放栅格图；文字溢出、审美与时间估计属于估算 + 真实渲染/目检，不是形式化证明；PDF 字体/标题抽取依赖渲染器；模板有效下限不会高于模板自身基准，但极密模板仍可能需要拆页；运行时不同 office 渲染器对 PICTURE 占位符提示行为不同，默认避开。
-
-## 好效果
-
-### 本地可复现验证
-
-作者环境：Python 3.12.14、python-pptx 1.0.2、lxml 6.1.3、Pillow 12.3.0、pypdf 7.4.0；PDF 由作者环境的 office 工具真实转换；不访问官方隐藏案例。详细命令/数据见 `VALIDATION.md`。
-
-| 本地测试 | 结果 |
+| 量规/分值 | 本包证据 |
 |---|---|
-| **generation-full**：公开 Attention 论文 + 公共目标模板（4 张样例页），12 个契约字段 | 8 页；模板抽样页移除/母版版式主题保留；`verify` **pass**、`consistency` **pass**、契约 **12/12**、`check_result` pass、**complete**、0 warnings；8/8 讲稿与证据；叙事完整；18 个 artifacts。 |
-| **adapt-full**：公共起始稿 + 目标模板 + 论文，13 个契约字段 | 3 页；目标模板继承 `template_preserved=true`；源稿→终稿页偏差；source v1 + adapted v2；`verify` **pass**、`consistency` **pass**、契约 **13/13**、**complete**、0 warnings；叙事从页级 claim 派生并标记。 |
-| **chart-full**：合成数据 + 原生图表，12 个字段 | 3 页；实际图表 categories/series 与 outline 一致（2 个 series 真实值），图表值进入数字检查；`verify` **pass**、`consistency` **pass**、契约 **12/12**、**complete**、0 warnings。 |
-| **edit-target**：同设计目标模板 + 起始稿，局部编辑，11 个字段 | 4 页；2/2 未改页原始字节一致，目标模板保留 **true**；图表新增；source v1 + edited v2；`verify` **pass**、`consistency` **pass**、契约 **11/11**、**complete**。 |
-| **edit-full**：无目标模板的局部编辑，9 个字段 | 4 页；未改页保留、图表新增、source v1 + edited v2；`verify` **pass**、`consistency` **pass**、契约 **9/9**、**complete**。 |
-| **selftest.py** | 生成 3 页、编辑 4 页；0 个硬错误、exit 0；仅因作者环境无 PDF 渲染器在 selftest 中保持如实 partial。 |
+| 实际效果 40 | 可编辑 pptx + 真实 PDF/PNG；六要素 page_audit 逐页；模板真实继承/编辑保留；native 表/图/原始图；逐页证据/讲稿；result-first `slides[]`；本地 8 页稿 8/8 audit pass、0 warning |
+| 使用增益 25 | `gain_report.json` + `result.gain`：同模板/同 builder/同渲染器的段落搬运基线（页数约束 8 vs 18、主张式标题 8 vs 0、证据页 8 vs 0、备注页 8 vs 0、视觉 7 vs 0）；官方 base-vs-skill 由平台固定案例运行；附本地基础 Agent 自测对照（非官方） |
+| 创新/可核验 15 | 逐页模板规则映射（原始值→应用→依据）、字体/颜色/版式映射；auto_outline/逐字证据候选/原图挂载；页面六要素审计；表/图存储值与 outline 对比；数据绑定（数字 token）；源→成品 page deviations；同运行基线；结果优先紧凑契约 |
+| 可靠性 10 | 单命令编排；先写 result 骨架；48/700s 自熔断；缺渲染器/模板/材料/图表数据/编辑 ops 的失败恢复；无渲染器不伪造；`check_result_v3`；本地 generation/adapt/edit/编辑保留测试全过；真实 PDF 页数校验 |
+| 生态/复用 10 | 19 个文本脚本；README/SUBMISSION/VALIDATION/worklog；4 份参考（内容、路由/编辑、结果/失败、引擎）；公开示例（非隐藏）；MIT；仓库可访问；可脱离本平台复用 |
+| GitHub 5 | 公开仓库（未登录可访问）：https://github.com/ACCESS-HH/academic-slide-evidence；`GITHUB_URL.txt` 第一行链接、第二行 `SKILL.md`；Tag `v3.0` |
 
-### 与上一版（v1）的同输入对照
+## 5. 关键文件
 
-同一份 8 页 Attention outline、同一目标模板、同一前序内容，仅替换装配/验证引擎：
+- `SKILL.md`：作者/隐藏 Agent 入口；执行协议、5 步、内容丰度/语言、图表/证据/讲稿、路由/编辑、结果、失败、自查。
+- `scripts/run.py`：prepare/deliver/finalize/gain/selfcheck；`auto_outline.py`、`compact_result.py`、`gain_audit.py`、`check_result_v3.py` 及原引擎脚本。
+- `references/`：content-and-outline / routes-and-edit / result-and-failure / engine-internals。
+- `examples/`：公开 Attention 论文的 8 页示例 outline 与 result 摘录（非隐藏案例；图路径为运行时示例）。
+- 真实运行产物：`result.json`（主）、`result_full.json`（调试）、`deck.pptx`、`render/deck.pdf`、`evidence_map.json`、`page_gold_standard.json`、`consistency_scan.json`、`verification.json`、`template_manifest.json`、`layout_mapping.json`、`gain_report.json`。
 
-- **v1 最终装配稿**经 v2 全册审计：**4 个 `OVERFLOW_EST` 错误 + 6 个 `TITLE_TOO_LONG` 警告**；模板保留本身通过。
-- **v2 装配稿**：**0 个错误、0 个警告**；模板保留为 true；同时新增真实版式路径、有效字号下限、原生图表、数据绑定、页脚页码回放与模板/PDF 审计。
-- 这是**上一版方案 vs 本版方案**的技术前后对照，不是官方基础 Agent 对照；官方 A/B 仍由平台运行。它说明 v2 的改进是可机械复核的，而不是文字自述。
-- 源码/产物中保留了 v1/v2 的公开提交记录与仓库历史。
+## 6. 限制与诚实边界
 
-### 效率与创新边界
+- 隐藏案例无法本地运行；v3 的收益为设计推断+本地验证，平台实测前不宣称新分；分数有评审波动。
+- 无 LibreOffice 环境需用运行时 office 转换后 `finalize`；无渲染器时如实 partial，不伪造预览。
+- 扫描 PDF 无文本层时证据 quote 会 unmatched；复杂图表（scatter/radar/bubble/stock）不原生化，保留原图/写限制；公式为文本/图片近似，不重算统计。
+- 本地基础 Agent 对照是自测，不是平台 base-vs-skill；`gain` 是确定性段落搬运代理，不声称审美/科学质量/返工轮次。
+- 不使用隐藏案例知识；不编造引用/数字/渲染/官方分；不声称榜单或 base Agent 结果。
 
-- **效率**：intake、模板清单/紧凑摘要、材料解析、起始稿提取、容量阶梯、原生表/图、全册/数据审计、证据/数字核验、契约镜像和约 20 个 artifacts 的全套产物由脚本确定性完成；Agent 不需要手工改 ZIP、重算字号层级、抄契约字段或逐页重查。结果中给出页数、讲稿/证据覆盖、数据绑定、模板继承、PDF 审计与 artifacts 计数，可直接复核；具体节省的返工页数/轮次以平台 A/B 为准，本提交不编造数值。
-- **创新**：
-  - 真实目标模板的**能力清单 + 安全版式映射 + 样例 chrome 回放**；
-  - **内容保持型容量阶梯**与模板自身字号基准对齐，溢出标记而不是静默删证据；
-  - **原生图表/表格数据绑定**：实际存储数据与 outline/证据/源值对照，图注与来源定位检查，密集图表标签防重叠；
-  - **不同设计 adapt、同设计迁移 adapt、同设计局部 edit** 的两层路由信号与字节级未改页保留；最终审计支持同设计目标模板；
-  - **全册/PDF 独立审计**、证据/数字/引文核验、契约镜像与完整可复核产物；
-  - **显式覆盖率/约束/时间/来源审计**，以及局部编辑的图表插入与可回退版本记录。
-- **与现有方案边界**：python-pptx 提供原生可编辑对象，但没有模板能力审计、证据/数字/图表数据绑定、局部未改页字节保留与结果契约；Marp/Slidev 通常以 Markdown→HTML/PDF 为中心，不原生继承 PowerPoint 母版/版式/占位符，也不提供未改页字节保持和逐页证据；Gamma/Copilot 类产品擅长自动设计，但不强制执行给定学术模板、源级证据/数据核对、局部页保持和可复跑审计；学术模板包则只有设计，没有上述流程。
-
-### 诚实限制与未完成项
-
-- 作者环境未取得官方 3 个固定案例/白板；官方效果/分数必须以平台评分为准。本提交没有声称新的官方分数。
-- 本地 generation/adapt/chart/edit 测试使用公开论文/公共演示模板和合成夹具；`constraint_audit` 对测试稿的讲稿按 cue 估算低于目标时长，已作为 informative 字段保留，不伪造 `within_time_budget=true`。
-- 原始 PDF 的扫描页/矢量图/位图表格可能需要运行环境 OCR/渲染工具；图表类型不支持或数据不可取时必须保留原图或记录限制。
-- 文字溢出、视觉审美、时间/受众匹配是估算 + 真实渲染/目检；不是形式化证明。
-- 目标模板/起始稿组合的路由以 `task.md` 为准；`intake` 给出 `template_relation`、migration/local 词与 route hint，Agent 需确认并在 `result.route` 记录。若把同设计目标模板误用于 rebuild，会丢失局部保留优势；若题面明确要求迁移却误按局部编辑，则不会重建；v2.1 用两层信号避免这两类误判。
-- 本提交包为 38 个 Skill UTF-8 文本文件 / 41 个输出文件（根目录另有 SUBMISSION.md、README.md、GITHUB_URL.txt），无二进制文档、无凭证、无官方隐藏案例答案；符合 50 文件/500KB 每文件/2MB 总计限制。bundle entries 约 95，低于失败 v2 的 103；6ad v1 的包更小，同样成功出分。
-
----
-
-**提交包结构**：`SKILL.md`、`README.md`、`SUBMISSION.md`、`VALIDATION.md`、`LICENSE`、`requirements.txt`、`GITHUB_URL.txt`、`references/`、`examples/`、`scripts/`。公开仓库根目录与本提交包一致；`GITHUB_URL.txt` 第一行为仓库，第二行为 `SKILL.md`。

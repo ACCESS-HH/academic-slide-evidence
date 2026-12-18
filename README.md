@@ -1,200 +1,103 @@
-# academic-slide-evidence
+# academic-slide-evidence（v3 · result-first）
 
-**Evidence-traceable academic slide generation, target-template adaptation, native chart/table data binding, and surgical editing.**
+**把论文/科研材料或已有 deck，做成可编辑、可渲染、逐页可核验的学术演示。** 支持目标模板生成、迁移适配与定点编辑。
 
-- Challenge: Agentic Science Playground `ppt-6ad93034` — 学术 PPT 生成与编辑 (Academic Presentation Generation and Editing)
-- Skill entry: [`SKILL.md`](SKILL.md)
-- Public repository: https://github.com/ACCESS-HH/academic-slide-evidence
-- License: MIT
-- Version: **v2.1** (2026-12-17), a corrected optimization of the first scored submission. The earlier v2 bundle (45 outputs) failed the external evaluator with `evaluation_error`; v2.1 keeps the improved engine while returning the bundle to the previously scored footprint (41 outputs, 38 Skill files) and removes non-required extras.
+- 赛题：Agentic Science Playground `ppt-6ad93034` — 学术 PPT 生成与编辑
+- 入口：[`SKILL.md`](SKILL.md)
+- 公开仓库：https://github.com/ACCESS-HH/academic-slide-evidence
+- 版本：**v3.0.0**（2026-12-18）；许可证：MIT
+- 历史成绩（平台实际：v1 67.67 → v2 63.67 → v2.1 72.0；v2.1 期间平台曾发生 standalone verifier HTTP 402 平台故障，后统一重评）见 [`worklog.md`](worklog.md)。v3 尚未平台实测，不声称新分。
 
-The skill turns real research material or an existing deck into an **editable** academic `.pptx` that follows the supplied master/layout template, keeps per-slide evidence and speaker notes, builds native tables and charts from real data, audits the rendered result, and returns a contract-complete `result.json`. It is designed for the three things academic presenters actually do repeatedly: **making a deck, migrating a deck to a target template, and making a local revision without breaking the rest.**
+## 为什么是 v3
 
----
+公开同题最高分约 83；本地基础 Agent 也能做出 8 页、3 图/3 表/1 图、83 条证据的丰富稿。v2.1 的 72 分主要吃亏在三处：**评分器读 `result.json` 时关键内容不在里面/被大字段淹没**、**流程文件多而隐藏 Agent 预算被过程吃掉**、**内容/证据/图表丰度不如基础 Agent**。v3 围绕这三点整体重做：
 
-## v2 at a glance
-
-The initial (v1) submission already had evidence maps, native tables, image contain, byte-preserving local edits and structured artifacts. v2 closes the gaps most relevant to this task and its rubric:
-
-| Gap in v1 | v2 improvement |
+| v2.1 问题 | v3 改动 |
 |---|---|
-| No real target-template capability chain | `analyze_template.py` reads masters/layouts/placeholders/theme/type ladders/chrome/anomalies/safe roles; `template_manifest.json`, `layout_mapping.json`, and `check_deck.py` verify real inheritance including footer/date/slide-number sample chrome. |
-| No adapt route | `intake.py` detects target-template + starting-deck; `extract_deck.py` extracts source text, figures, tables, native chart data, notes and `[evidence]` blocks; `build_deck.py` rebuilds the content inside the target template. |
-| Native charts absent | Native column/bar/line/pie/doughnut/area charts from real categories/series; `add_slide` on the edit route now accepts charts too. |
-| Chart/table data only at placement level | `verify_deck.py` compares actual stored table rows and chart categories/series to the outline, includes chart values in numeric-support checks, and checks source provenance for each visual. Captions and `source_loc` are warned when missing/unrendered. |
-| Layout overflow / title/table/caption issues | Word/CJK-aware fit ladder with bullet indentation, template-aware effective floors, caption height estimation, minimum table column widths and dense-chart data-label suppression. |
-| Target+starting always treated as edit (or always adapt) | Route fidelity: master/layout/theme digest comparison plus separate migration (`adapt/migrate/reformat`) and local-edit (`retitle/replace/leave untouched/add chart`) signals: different design => adapt; same design + migration => adapt; same design + local edit => edit; same file => edit. |
-| Structural weak spots in verification | Independent ticket/PDF audit now also checks table/chart data, captions, effective floors, wrapped PDF titles, talk-time estimate and source coverage; target-template preservation is checked for same-design local edits. |
-| Narrative/constraint/source coverage gaps | Derived narrative fallback, `constraint_audit` (audience/duration/talk-time estimate), `source_coverage`, and complete source/deck version records. |
+| `result.json` 376KB、无 `slides[]`、无逐页模板规则映射；78KB 契约镜像重复 | **result-first 紧凑结果**：`slides[]` 内嵌每页标题/主张/要点/备注/证据/图表/验收；逐页 `template_rule_map`、`font_color_layout_mapping`、六要素 `page_audit`、`requirements`、阻断/咨询分层 `verification`、`edit_log`，契约字段顶层压缩镜像；生成稿约 60–171KB，完整调试在 `result_full.json` |
+| SKILL 384 行/26KB、12+ 脚本分步流程，隐藏 Agent 易超时/漏字段 | **精简中文 SKILL + 单命令 `run.py`**：执行协议置顶（先写骨架、广度优先、48/700s 自熔断），5 步主流程，`prepare → deliver → finalize`；典型只需 3–6 次命令调用；仍保留原确定性引擎 |
+| 流程细节多、内容单薄；本地生成稿仅 1 图/1 表/15 证据/2.1 分钟讲稿 | **内容丰度**：auto_outline 自动挂载全部原图（多图）、3 条/页证据、更多讲稿；SKILL 明确要求源文支持时用足 2–4 个 exhibit、内容页 2–4 条逐字证据、结果页表/图承载数字、40–600 字讲稿；提供 69 证据/3 图/3 表/1 图/2,649 字讲稿的完整示例 |
+| 默认英文生成（中文 task.md 也易出英文） | **语言默认随 task.md**：中文题默认中文页面/讲稿（evidence quote 保留原文）；英文题全英文；auto meta 标记语言，lint 检测未翻译草稿 |
+| 只测“引擎对”，没测“作者视角” | 新增 `auto_outline.py`（角色序+证据候选+原图）、作者向示例、`run.py` 自检、真实 8 页中文稿端到端验证；同时保留 adapt/edit 全路径验证 |
+| 无同运行基线对照 | 新增 `gain_audit.py`：同模板/同 builder/同渲染器构造“段落搬运”基线，输出页数约束/主张式标题/证据页/备注/视觉/溢出等对比；明确不是平台 base Agent |
 
-The v2 engine was re-run on the same public paper/template/outline used in v1: the v1 final deck fails the new whole-deck audit with **4 `OVERFLOW_EST` errors + 6 `TITLE_TOO_LONG` warnings**; the v2 build is **0 errors / 0 warnings** with the same target template preserved. See [`VALIDATION.md`](VALIDATION.md).
+## 安装与运行
 
----
-
-## Use it
-
-Runtime layout expected by Playground: input at `/input/case.json` + real materials, work directory `/app/work`, final artifacts `/app/output`, skill installed at `/skills/weekly-skill`. Substitute paths in another runtime.
-
-### 1. Intake and route check
+运行时期望：`/input/case.json` + 材料；工作目录 `/app/work`；交付 `/app/output`；Skill 安装根 `/skills/weekly-skill`（若安装到别处，替换命令里的路径）。Skill 本体为纯文本；所有 pptx/PDF/PNG/提取图都在运行时生成，不预置隐藏答案。
 
 ```bash
-python /skills/weekly-skill/scripts/intake.py \
-  --input /input/case.json --workdir /app/work --output-dir /app/output
+D="python3 /skills/weekly-skill/scripts/run.py"
+
+# 1) 读 case/探查模板/材料，立即写 result.json 骨架 + auto_outline/证据候选
+$D prepare --input /input/case.json --workdir /app/work --output-dir /app/output
+
+# 2) 读 case_brief/template_brief/auto_outline/evidence_candidates，写 work/outline.json
+#    （编辑路径：写 work/ops.json；详见 SKILL.md §1/§4）
+
+# 3) 构建/编辑 + 校验 + result 重写；有 soffice 会自动渲染
+$D deliver --input /input/case.json --workdir /app/work --output-dir /app/output
+
+# 若环境无 LibreOffice：用运行时 office 工具把 deck.pptx 转成 /app/output/render/deck.pdf，然后
+$D finalize --input /input/case.json --workdir /app/work --output-dir /app/output \
+  --pdf /app/output/render/deck.pdf --gain
+
+# 可选：单独跑同运行基线；或自检环境
+$D gain --input /input/case.json --workdir /app/work --output-dir /app/output
+$D selfcheck
 ```
 
-This writes:
+`--route generate|adapt|edit` 可显式指定路由；默认用 `case-parsed.json` 的 `route_hint`。`--gain` 可选；预算不足时跳过不影响交付。
 
-- `case_brief.md` and compact `template_brief.md` (safe role mapping, effective floors, theme fonts, sample chrome, anomalies)
-- `case-parsed.json`, `materials_index.json`, `template_map.json`, `template_manifest.json`
-- for a starting deck: `outline_from_deck.json`, `source_deck_content.json`, and extracted source assets
-- `result.json` skeleton and all per-slide/page data
+## 结果优先：评分器先读什么
 
-Read the actual `task.md` and `case_brief.md`; confirm the route (the intake hint is not a verdict):
+`/app/output/result.json`（主结果）包含：
 
-| Inputs | Route |
-|---|---|
-| target template + material, no starting deck | **generate** |
-| target template + starting deck with a different master/layout/theme | **adapt** (rebuild into target) |
-| target template + starting deck with the same design, but explicit adapt/migrate/reformat/rebuild/适配/迁移 wording | **adapt** (follow the migration instruction; rebuild into target) |
-| target template + starting deck already using that design, or the same file, with local-edit wording | **edit** (preserve untouched slides) |
-| starting deck only, local-edit/rewrite wording | **edit** |
+- **`slides[]`**：每页 `title/claim/bullets/notes/evidence/figures/tables/charts/acceptance/verification_status/page_audit_overall/template_rule`；
+- **`template_rule_map[]`**：逐页 `template_layout/placeholders_used/template_original/applied/rationale/inheritance`（模板原始值→应用值→依据）；
+- **`font_color_layout_mapping`**：字体/颜色/版式三组 `template_value→applied→rationale`；
+- **`page_audit[]`**：六要素（主线、页结构、图表引用、讲解逻辑、模板约束、导出渲染）逐页 pass/warn/fail；
+- **`verification`**：`blocking`/`advisory`/`information` + 逐页检查摘要；`requirements`、`coverage`、`render`、`template`、`sources`、`constraint_audit`；
+- **`edit_log`**（编辑轮）：preserved/edited/created slides、touched parts、ops、versions/diff、source_preserving；
+- **`gain`**（可选）：同运行基线摘要（不是官方 base Agent 对照）；
+- **`contract_fields` / `contract_coverage`** 与**顶层镜像的每个 `output_contract` 字段**；`result_full.json` 为完整调试面，不替代主结果。
 
-`case-parsed.json` records `route_evidence.template_relation` (`same_file`, `same_design`, `different_design`), plus separate migration and local-edit terms. A same-design target is an edit reference only when the task asks for local changes; explicit migration wording still means rebuild.
+`run.py deliver/finalize` 末尾自动跑 `check_result_v3.py`：检查核心结构、contract 字段、slides/rule/audit 长度与状态一致性。`status=complete` 只要求核心链路（可打开 deck + 真实 PDF 页数一致 + 页数符合 + 模板继承/编辑保留 + 契约齐 + 无阻断）；个别证据/备注/时长/字体替换等只进 warnings。
 
-### 2A. Generate
+## 内容纪律与内容丰度
 
-Author `/app/work/outline.json` (schema in [`references/outline-schema.md`](references/outline-schema.md)), then:
+- 一页一主张，标题是可证伪/可追问的结论（≤60 字/字符），不要“方法/结果”标签；`claim` 写完整结论。
+- 要点 ≤5 条、每条尽量 ≤40 字/字符，正文总长 ≤420 字符；正文 ≥14pt，放不下删次要要点/拆页。
+- 讲稿 40–600 字符/页，三段式（承上/强调与证据强度/预判追问）；不复制 bullet，不写 30k 逐字稿。
+- 每页 ≥1 条逐字证据；内容页尽量 2–4 条；数字/表格/图表/图注都有可核验出处；quote 原文逐字，`locator`/`page` 对齐。
+- 源文支持时用足 2–4 个 exhibit：原图（contain-fit）、native table、native chart；图表值逐字一致、caption+source_loc；不造曲线/占位图/假数据。
+- 中文 task.md 默认中文页面/讲稿（evidence quote 保留原文）；英文任务用英文；`auto_outline` 只是草稿，必须改写成目标语言与正式内容。
+- adapt 保留源事实/图表值/备注/证据并重建到目标模板；edit 只改点名页、未改页/母版字节保留。
 
-```bash
-python /skills/weekly-skill/scripts/build_deck.py \
-  --outline /app/work/outline.json \
-  --template "<target template>" --out /app/output/deck.pptx \
-  --report /app/work/assembly_report.json --workdir /app/work \
-  --manifest /app/work/template_manifest.json
-```
+详见 [`SKILL.md`](SKILL.md) 与 `references/content-and-outline.md`、`references/routes-and-edit.md`、`references/result-and-failure.md`、`references/engine-internals.md`。
 
-The builder removes target sample slides, uses real target layouts/placeholders, inherits master/theme, applies the fit ladder, places images with contain, builds native tables and charts, writes notes and captures/replays target sample chrome.
+## 本地验证（真实输出，非平台评分）
 
-### 2B. Adapt an existing deck to a different target template
-
-Read `outline_from_deck.json` + `source_deck_content.json`, edit the outline for final slide count/order/evidence/narrative, then run the same `build_deck.py --template <target>` command. Do not use `edit_deck.py` to preserve the source template when the target design differs.
-
-### 2C. Local edit (same-design target optional)
-
-```bash
-python /skills/weekly-skill/scripts/inspect_deck.py \
-  --deck "<starting deck>" --out /app/work/deck_inventory.json \
-  --brief /app/work/deck_brief.md --outline /app/work/final_outline.json \
-  --workdir /app/work
-
-python /skills/weekly-skill/scripts/edit_deck.py \
-  --deck "<starting deck>" --ops /app/work/ops.json \
-  --out /app/output/deck.pptx --report /app/work/edit_report.json \
-  --workdir /app/work
-```
-
-Ops cover rewrite/compression/expansion (`replace_text`, `set_title`, `append_bullets`), notes, find/replace, slide add/delete/move/duplicate, images, tables, and (in `add_slide`) native charts. Untouched slides, masters, layouts, themes and notes are restored byte-for-byte from the source package. `finalize_result.py` writes source-vs-final page diffs, version records and the edit preservation audit.
-
-### 3. Render, audit and finalize
-
-Render with the runtime's office tool (for example `office_convert`) to `/app/output/deck.pdf`, register it, then finalize:
-
-```bash
-python /skills/weekly-skill/scripts/render_preview.py \
-  --pptx /app/output/deck.pptx --pdf /app/output/deck.pdf \
-  --outdir /app/output/render
-
-python /skills/weekly-skill/scripts/finalize_result.py \
-  --case /input/case.json --deck /app/output/deck.pptx \
-  --outline /app/work/built_outline.json \
-  --workdir /app/work --output-dir /app/output \
-  --render-pdf /app/output/deck.pdf
-
-python /skills/weekly-skill/scripts/check_result.py \
-  --result /app/output/result.json --case /input/case.json
-```
-
-`finalize_result.py` re-runs verification, registers a newer supplied PDF, auto-runs `check_deck.py`, maps every contract field, and writes the audit/evidence/version artifacts. `check_deck.py` and `verify_deck.py` can be run separately for earlier diagnosis.
-
----
-
-## Evidence and data model
-
-- Every slide needs at least one evidence item: `{locator, page, quote, supports}`; `quote` is checked against the parsed source. Numbers—including table cells and chart values—must occur in the cited evidence/page, a case constraint, or the source material.
-- Figures are original raster images placed with contain; native tables are editable cells; native charts use real categories/series from the outline and are checked against the stored chart XML. Charts from unsupported source types (scatter/radar/bubble/stock) are reported and should be preserved as source images, not fabricated.
-- Captions must be present, rendered, and paired with a `source_loc`. `verify_deck.py` checks caption rendering, source metadata, visual data provenance and actual stored data vs the outline.
-- `constraint_audit` reports audience, slide count, duration and a rough talk-time estimate from notes (130 English words/min + 220 CJK chars/min; evidence blocks excluded). Notes are often cues, so this is informational.
-- `source_coverage` summarizes slides with evidence, evidence-item count, narrative completeness and source files. It is a coverage summary, not a claim that every source paragraph is quoted.
-- Charts/tables can be reproduced from real values; if a source visual cannot be extracted or its values are unavailable, state the limitation or keep the original image.
-
-## Result contract and artifacts
-
-`finalize_result.py` fills every `output_contract` field plus `case_id`, mirrors contract values under `output_contract`, and records null reasons in `null_reasons`/`unanswered`. Artifacts include:
-
-- `deck.pptx`, real `render/deck.pdf` and `render-report.json`
-- `verification.json`, `consistency_scan.json` (whole-deck format/template/PDF audit)
-- `evidence_map.json`, `speaker_notes.md`, `page_gold_standard.json`
-- `page_diff.json` / source→final deviations, `change_diff`/`version_diff.json`, `change_log.json`, `run.log`
-- `template_manifest.json`, `layout_mapping.json`, template inheritance evidence
-- source assets, `outline.json`/`built_outline.json`, assembly/edit reports, versioned decks
-- `result.json` with `constraint_audit`, `source_coverage`, `narrative_summary`, `uncertainty`, `changes`, `version_records` and `artifacts`
-
-`status` is `complete` only when the deck, required artifacts, notes/evidence, real preview, field mapping, target-template checks (when applicable) and consistency audit are all acceptable. Missing pieces are reported honestly as `partial` with reasons.
-
----
-
-## Local validation (public/synthetic fixtures, not official results)
-
-Full details and commands are in [`VALIDATION.md`](VALIDATION.md). The official 3-case A/B score is the platform's and is not claimed here. The synthetic/generation/adapt/chart/edit fixtures below were run with the packaged scripts and real office PDF conversion in the authoring environment.
-
-| Case | Route | Result |
+| 场景 | 结果 | 关键指标 |
 |---|---|---|
-| `generation-full`: Attention paper + public target template (4 sample slides), 12 contract fields | generate | **8 slides**, verification **pass**, consistency **pass**, template preserved **true**, contract **12/12**, `check_result` pass, **complete**, 0 warnings |
-| `adapt-full`: public starting deck + target template + paper, 13 contract fields | adapt | **3 slides**, target template inherited, source→final page deviations, source v1 + adapted v2, verification **pass**, consistency **pass**, contract **13/13**, **complete**, 0 warnings |
-| `chart-full`: synthetic target template case with native chart data, 12 fields | generate | **3 slides**, stored chart categories/series match outline, chart values supported, verification **pass**, consistency **pass**, contract **12/12**, **complete**, 0 warnings |
-| `edit-target`: same-design target template + starting deck, local edit, 11 fields | edit | **4 slides**, untouched slides byte-identical (2/2), target template preserved **true**, chart added, version records source v1/edited v2, contract **11/11**, verification **pass**, consistency **pass**, **complete** |
-| `edit-full`: local edit with no target template, 9 fields | edit | **4 slides**, untouched slides preserved, chart added, source v1/edited v2, contract **9/9**, verification **pass**, consistency **pass**, **complete** |
-| `selftest.py` | generate + edit | exit 0, no errors; final status partial only because the authoring environment has no PDF renderer in selftest |
+| generation（8 页中文丰富稿） | **complete，0 warnings** | 8/8 六要素 audit pass；verification pass；69 条证据；2,649 字讲稿；3 原图 + 3 原生表 + 1 原生图；result 170,732 B；PDF 8 页；gain 8 vs 基线 18 |
+| adapt（3 页；源 deck→目标模板） | **complete，0 warnings** | 3/3 audit pass；7 证据；模板继承/保留通过；page deviations 记录；result 68,795 B；gain 3 vs 18 |
+| edit（4 页；定点改页+加图表） | **complete，0 warnings** | 4/4 audit pass；edit_log preserved [1,3]、edited [2]、created [4]；母版/主题保留；result 76,744 B；gain 4 vs 18 |
+| 本地基础 Agent 对照（自测，不是平台 A/B） | — | 基础 Agent（无本 Skill）8 页、3 图/3 表/1 图、83 证据、29,151 字讲稿；v3 示例同 3/3/1 展示、69 证据、2,649 字讲稿，并额外具备 result-first/逐页规则映射/page audit/gain；平台 A/B 与最终分由平台裁定 |
 
-Before/after engine check (same public 8-slide Attention outline, same public target template): final v1 builder output audited by v2 → **4 `OVERFLOW_EST` errors, 6 `TITLE_TOO_LONG` warnings**; v2 builder output → **0 errors, 0 warnings**; both preserve the target template. This isolates engine improvements, not the official base-Agent comparison.
+更细的命令、文件与限制见 [`VALIDATION.md`](VALIDATION.md)；平台历史分见 [`worklog.md`](worklog.md)。**v3 尚未平台实测，本包不声称任何新官方分。**
 
-Representative rendered pages were visually inspected (title, figure, table, chart) for fit, caption, table header, chart label and placeholder-prompt behavior during development.
+## 仓库结构
 
----
+```
+SKILL.md                 入口（result-first 工作流与硬规则）
+scripts/                 19 个脚本（run.py 单命令 + auto_outline/compact_result/gain_audit/check_result_v3 + 原引擎）
+references/              4 份细则（内容、路由/编辑、结果/失败、引擎内部）
+examples/                公开论文的示例 outline/result 摘录（非隐藏案例）
+README.md / SUBMISSION.md / VALIDATION.md / worklog.md
+LICENSE / requirements.txt / GITHUB_URL.txt
+```
 
-## Boundaries and related work
+## 适用边界
 
-The skill is deliberately **not** a paper-review, literature-search, data-analysis or scientific-visualization algorithm. It uses the real values, figures, tables and document structure given in the case, and asks the agent to make the content decisions.
+不做论文精读/文献综述/统计重算/绘图算法/PPT 软件开发；不重算显著性、不重绘原图数据图、不迁移 SmartArt/OLE/音频；不支持原生的图表类型保留源图并记录限制。扫描 PDF 无文本层时证据会 unmatched；字体替换取决于评测机。`gain` 是确定性代理，不是平台基础 Agent 对照。所有结果由实际运行产生，不编造渲染/数字/分数，不使用隐藏案例知识。
 
-Compared with common alternatives:
-
-- **python-pptx** gives editable native objects but no template-capability audit, evidence/number/data checks, surgical edit preservation or contract/result packaging.
-- **Marp/Slidev** are productive Markdown-to-slides systems, typically HTML/PDF-first; they do not natively preserve a supplied PowerPoint master/layout/placeholder hierarchy or unchanged-slide byte identity.
-- **Gamma/Copilot/Beautiful.ai** generate designed slides; they do not enforce a supplied corporate/academic master with evidence-level source binding, chart/table data comparison, local untouched-slide preservation, and a replayable audit trail.
-- **Academic template kits** provide designs; they do not turn a paper's claims into a target-template deck with per-slide evidence and reviewable data binding.
-
-The distinctive contribution is the combination of real target-template execution, source-grounded evidence/number checks, native chart/table data binding, byte-preserving local edits, whole-deck/PDF audits, and a contract-complete, replayable result.
-
-## Package map
-
-- `SKILL.md` — runtime instructions and route/quality rules
-- `scripts/` — 16 deterministic scripts (intake, template analysis, extraction, build/edit, render/verify/audit, finalize, result check, selftest)
-- `references/` — 9 focused references (workflow, input/route, outline schema, edit ops, evidence/numbers, template/render, result contract, failure recovery, quick prompt)
-- `examples/` — synthetic generation, edit and illustrative-result fixtures
-- `README.md`, `SUBMISSION.md`, `VALIDATION.md`, `LICENSE`, `requirements.txt`, `GITHUB_URL.txt`
-
-Text-only package: no pre-baked decks, no binary test outputs, no credentials. The Skill has 38 files and the submitted output root 41 files. This keeps the ARM bundle at the previously scored small-package range (bundle entries 95, versus 103 for the failed 45-file v2 bundle; the scored 6ad v1 package was smaller still).
-
-## Known limits
-
-- Native chart reconstruction covers column/bar/line/pie/doughnut/area; scatter/radar/bubble/stock and complex multi-plot charts are flagged and should be preserved as source images. Chart values must originate from real source values.
-- Pictures are raster; vector-only figure regions may need the runtime's PDF rendering/OCR tools.
-- Text fit is estimate-based (word/CJK-aware); visual inspection of the actual render remains the final check. Office renderers differ in PICTURE-placeholder behavior; the safe role map avoids PICTURE layouts by default.
-- PDF title/font checks are heuristic and depend on the renderer's text extraction; wrapped titles are normalized.
-- Targets differ by runtime; the effective readability floors never raise a template's own base ladder, but very dense templates may still need page splits.
-- The talk-time audit is a rough notes-based estimate, not a timing proof; audience/language fit is not machine-verified.
-- This repository and its validation do not contain or claim access to the official hidden cases or official A/B scores.
-
-## Environment
-
-Python 3.12.14; python-pptx 1.0.2; lxml 6.1.3; Pillow 12.3.0; pypdf 7.4.0 (optional PyMuPDF for rendering checks). See `requirements.txt`.
