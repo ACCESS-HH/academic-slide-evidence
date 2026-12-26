@@ -19,7 +19,7 @@ from pathlib import Path
 from typing import Any, Iterable, Iterator
 
 SKILL_NAME = "academic-slide-evidence"
-SKILL_VERSION = "3.0.0"
+SKILL_VERSION = "2.1.0"
 
 DOC_EXTS = {
     ".pdf", ".pptx", ".potx", ".docx", ".md", ".txt", ".tex", ".csv",
@@ -473,4 +473,3 @@ def scalar_or_none(v: Any) -> Any:
     if isinstance(v, (str, int, float, bool)) or v is None:
         return v
     return json.dumps(v, ensure_ascii=False)
-

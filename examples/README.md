@@ -1,7 +1,132 @@
-# Examples（公开论文演示；非隐藏案例）
+# Examples — synthetic fixtures
 
-- `example_outline.json`：以公开论文 *Attention Is All You Need*（arXiv:1706.03762v7）为材料的 8 页中文 rich 作者稿（v3 端到端验证用）。含 69 条逐字证据、2,649 字中文讲稿、3 张原图、3 个 native table、1 个 native chart，展示本 Skill 期望的“内容丰度 + 图表/数据 + 证据/讲稿 + 结果-first”写法。
-- `example_result_excerpt.json`：同一真实运行（本地 8 页稿）的 `result.json` 摘录（slide 1/2/7、每页 evidence 截到 3 条、路径脱敏），用于展示 `slides[]`、`template_rule_map[]`、`page_audit[]`、`verification`、`requirements`、`gain` 等字段形状。完整结果在运行时 `/app/output/result.json`。
-- 这两个文件**不是隐藏案例答案**，也不是提交时必须使用的内容；论文图/引文仅作公开学术示例并署名（论文 p.1 允许学术引用复制图表）。`figures` 路径写成 `/app/work/figures/...` 表示运行时从材料提取；示例文件不携带图片二进制。
-- 复现这条示例的本地结果（非官方分）：`status=complete`、0 warnings、8/8 六要素 page_audit pass、verification pass、69 证据、2,649 字讲稿、3 图/3 表/1 图、result 170,732 B、PDF 8 页、gain 8 vs 18。
-- 使用示例：把 `slides` 结构当作作者模板，但**必须**换成当前 case 的材料/模板/页数/受众/语言；`auto_outline` 与 `evidence_candidates` 是草稿/候选，逐字证据与页码需自己核对。
+Everything here is **illustrative**. `example_material.md` is an invented
+fixture, not a real study; `example_result.json` is a schematic output, not an
+official test result. Do not copy these values or claims into an official case.
+The package is text-only, so it does not ship a `.pptx` target template or
+starting deck; use any real template/deck to exercise those parts.
+
+**v4 note:** the `example_result.json` here is the old schematic shape. Real v4
+runs are additionally enriched by `finalize_result.py` with `slides[]`,
+`template_rule_map[]`, `font_color_layout_mapping` (and `edit_log` on edit) near
+the top of `result.json`; all original fields remain.
+
+## Files
+
+| File | What it shows |
+|---|---|
+| `example_case.json` | A 3-slide, 4-minute generate case with a target-template constraint and template/layout/audit contract fields. |
+| `example_material.md` | A clearly synthetic research fixture with an abstract, method, results and limitations. |
+| `example_outline.json` | A valid generation plan with exact evidence quotes, a native table, notes, narrative, decisions and an open issue. |
+| `example_ops.json` | Illustrative local-edit operations for a separate synthetic starting deck (title/problem/method → result page). |
+| `example_result.json` | A schematic result shape with contract mirror, page evidence map and abbreviated template/layout/audit fields. It notes that a run without a renderer is partial. |
+
+## Minimal generate call
+
+The example case points to `template.pptx`. Copy any real target `.pptx` to
+`/tmp/example-in/template.pptx` to exercise real layout/theme inheritance.
+If the target is absent, remove `--template` and allow the builder's recorded
+fallback (some template fields will be unavailable).
+
+```bash
+mkdir -p /tmp/example-in /tmp/example-work /tmp/example-out
+cp /skills/weekly-skill/examples/example_case.json \
+   /skills/weekly-skill/examples/example_material.md /tmp/example-in/
+# Optional but recommended: copy a real target template
+cp /path/to/template.pptx /tmp/example-in/template.pptx
+
+python /skills/weekly-skill/scripts/intake.py \
+  --input /tmp/example-in/example_case.json \
+  --workdir /tmp/example-work --output-dir /tmp/example-out
+
+python /skills/weekly-skill/scripts/build_deck.py \
+  --outline /skills/weekly-skill/examples/example_outline.json \
+  --template /tmp/example-in/template.pptx \
+  --out /tmp/example-out/deck.pptx \
+  --report /tmp/example-work/assembly_report.json --workdir /tmp/example-work \
+  --manifest /tmp/example-work/template_manifest.json
+```
+
+Render `/tmp/example-out/deck.pptx` with the runtime office tool to a PDF, copy
+it to `/tmp/example-out/deck.pdf`, register it, then finalize:
+
+```bash
+python /skills/weekly-skill/scripts/render_preview.py \
+  --pptx /tmp/example-out/deck.pptx --pdf /tmp/example-out/deck.pdf \
+  --outdir /tmp/example-out/render
+
+python /skills/weekly-skill/scripts/finalize_result.py \
+  --case /tmp/example-in/example_case.json --deck /tmp/example-out/deck.pptx \
+  --workdir /tmp/example-work --output-dir /tmp/example-out \
+  --render-pdf /tmp/example-out/deck.pdf
+
+python /skills/weekly-skill/scripts/check_result.py \
+  --result /tmp/example-out/result.json --case /tmp/example-in/example_case.json
+```
+
+`finalize_result.py` auto-runs verification and the whole-deck/PDF audit. To
+diagnose earlier, run `check_deck.py --template ... --manifest ... --pdf ...` or
+`verify_deck.py` first. If no PDF renderer is available, the preview stays null
+and the result is honestly `partial`.
+
+## Adapt call (target design differs)
+
+Use the **adapt** route when a target template and a starting deck have different
+masters/layouts/themes. `intake.py` writes `outline_from_deck.json` and
+`source_deck_content.json`; edit that outline for final slide count/order,
+evidence and narrative, then rebuild into the target:
+
+```bash
+python /skills/weekly-skill/scripts/intake.py \
+  --input /tmp/adapt-in/case.json --workdir /tmp/adapt-work --output-dir /tmp/adapt-out
+
+# Read template_brief.md, outline_from_deck.json and source_deck_content.json.
+# Edit the outline for final slide count/evidence/roles/narrative, then:
+python /skills/weekly-skill/scripts/build_deck.py \
+  --outline /tmp/adapt-work/outline_from_deck.json \
+  --template /tmp/adapt-in/target_template.pptx \
+  --out /tmp/adapt-out/deck.pptx \
+  --report /tmp/adapt-work/assembly_report.json --workdir /tmp/adapt-work \
+  --manifest /tmp/adapt-work/template_manifest.json
+```
+
+Then render, finalize (records source→final page deviations and source v1 /
+adapted v2 records) and check. Do not run `edit_deck.py` in this
+different-design case; it would preserve the source template.
+
+## Local edit call (first-class route)
+
+`example_ops.json` assumes a synthetic 3-slide starting deck with
+title/problem/method slides. It works with no target template, or with a target
+template already using the same master/layout/theme design. Do **not** rebuild
+the whole deck for local changes.
+
+```bash
+python /skills/weekly-skill/scripts/inspect_deck.py \
+  --deck /tmp/example-in/starting_deck.pptx \
+  --outline /tmp/example-work/final_outline.json \
+  --out /tmp/example-work/deck_inventory.json \
+  --brief /tmp/example-work/deck_brief.md --workdir /tmp/example-work
+
+python /skills/weekly-skill/scripts/edit_deck.py \
+  --deck /tmp/example-in/starting_deck.pptx \
+  --ops /skills/weekly-skill/examples/example_ops.json \
+  --out /tmp/example-out/deck.pptx \
+  --report /tmp/example-work/edit_report.json --workdir /tmp/example-work
+```
+
+Read `edit_report.json` for preservation and overlap warnings, then verify with
+`final_outline.json`, render, finalize and check. `add_slide` accepts `charts` in
+v2, so a local edit can add a native chart like the target-template edit case.
+
+## What the examples demonstrate
+
+- Evidence objects use verbatim sentences from the synthetic fixtures.
+- The generation example has a title page, problem/method page and a result page
+  with a native table and a limitation caveat.
+- Speaker notes are on every slide and do not merely repeat bullets.
+- The claims are only what the fixtures state; synthetic nature is repeated and
+  recorded in `open_issues`.
+- The result schema mirrors contract fields and keeps the evidence map/page notes
+  explicit; template/layout/audit fields are shown in abbreviated form in
+  `example_result.json`.
